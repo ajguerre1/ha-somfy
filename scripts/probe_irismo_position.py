@@ -27,6 +27,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from node_ids import real_ids
 from probe_uai import DEFAULT_PORT, SECRETS_FILE, UaiProbe
 
 HTTP_TIMEOUT = 15
@@ -77,6 +78,8 @@ def http_device(host: str, node_id: str) -> dict[str, Any] | None:
 
 
 async def main() -> int:
+    # The made-up IDs above are this repo's; the bus answers to the real ones (node_ids.py).
+    address = real_ids(IRISMO + SONESSE)
     secrets = json.loads(SECRETS_FILE.read_text(encoding="utf-8"))
     host = secrets["host"]
 
@@ -99,13 +102,13 @@ async def main() -> int:
                 # Telnet position -- expected to fail for SDN Module.
                 try:
                     reply = await probe.request(
-                        "sdn.status.position", {"targetID": node_id}, timeout=8.0
+                        "sdn.status.position", {"targetID": address[node_id]}, timeout=8.0
                     )
                     telnet: Any = reply.get("result", f"ERR {reply}")
                 except Exception as exc:
                     telnet = f"{type(exc).__name__}"
 
-                device = http_device(host, node_id) or {}
+                device = http_device(host, address[node_id]) or {}
                 rows.append(
                     (
                         kind,

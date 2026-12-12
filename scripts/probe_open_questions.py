@@ -26,6 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from node_ids import dotted, real_ids
 from probe_uai import DEFAULT_PORT, READ_ONLY_METHODS, SECRETS_FILE, UaiProbe
 
 SAMPLE_NODE = "FA0025"
@@ -56,6 +57,8 @@ def http_get(url: str, credentials: tuple[str, str] | None = None) -> tuple[int,
 
 
 async def main() -> int:
+    # SAMPLE_NODE is made up; the bus answers to the real ID (node_ids.py).
+    address = real_ids([SAMPLE_NODE])[SAMPLE_NODE]
     secrets = json.loads(SECRETS_FILE.read_text(encoding="utf-8"))
     host = secrets["host"]
     credentials = (secrets["user"], secrets["password"])
@@ -69,7 +72,7 @@ async def main() -> int:
             results = {}
             for method in (prefixed, bare):
                 try:
-                    reply = await probe.request(method, {"targetID": SAMPLE_NODE}, timeout=8.0)
+                    reply = await probe.request(method, {"targetID": address}, timeout=8.0)
                     results[method] = reply
                 except Exception as exc:
                     results[method] = f"{type(exc).__name__}"
@@ -97,14 +100,15 @@ async def main() -> int:
 
     print()
     print("=== other endpoints the web UI uses (read-only) ===")
-    for path in (
-        "somfy_groups.json",
-        "somfy_controls.json",
-        "about.json",
-        f"somfy_presets.json?{'.'.join(SAMPLE_NODE[i : i + 2] for i in range(0, 6, 2))}",
+    presets = "somfy_presets.json?"
+    for label, path in (
+        ("somfy_groups.json", "somfy_groups.json"),
+        ("somfy_controls.json", "somfy_controls.json"),
+        ("about.json", "about.json"),
+        (presets + dotted(SAMPLE_NODE), presets + dotted(address)),
     ):
         status, body = http_get(f"http://{host}/{path}")
-        print(f"  {path:<34} -> HTTP {status}  {body[:110]!r}")
+        print(f"  {label:<34} -> HTTP {status}  {body[:110]!r}")
     return 0
 
 

@@ -8,4 +8,10 @@
 pytest>=8.0
 pytest-asyncio>=0.24
 ruff>=0.7
-pytest-homeassistant-custom-component>=0.13
+
+# A FLOOR, and the number matters. 0.13.363 pins homeassistant 2026.9.0 and needs Python 3.14,
+# like every Home Assistant from 2026.3. Without the floor, pip resolves whatever Home Assistant
+# it can install on the interpreter it finds: on Python 3.13 that was 2026.2.3, older than
+# hacs.json's minimum of 2026.8.0. A floor rather than `==` so the weekly run still picks up new
+# Home Assistant releases, which is what that run is for.
+pytest-homeassistant-custom-component>=0.13.363

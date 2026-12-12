@@ -19,6 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from node_ids import real_ids
 from probe_uai import DEFAULT_PORT, SECRETS_FILE, UaiProbe
 
 GROUPS = {"01010A": "RoomI SH", "010109": "RoomI B/O", "010112": "RoomD SH"}
@@ -26,6 +27,8 @@ IRISMO = ["FA002C", "FA002E", "FA002B", "FA0030", "FA002F", "FA0031", "FA0029"]
 
 
 async def main() -> int:
+    # The made-up IDs above are this repo's; the bus answers to the real ones (node_ids.py).
+    address = real_ids(IRISMO)
     secrets = json.loads(SECRETS_FILE.read_text(encoding="utf-8"))
     probe = UaiProbe(
         secrets["host"],
@@ -49,7 +52,9 @@ async def main() -> int:
         print("=== sdn.status.info by targetID, third read ===")
         for node_id in IRISMO:
             try:
-                reply = await probe.request("sdn.status.info", {"targetID": node_id}, timeout=8.0)
+                reply = await probe.request(
+                    "sdn.status.info", {"targetID": address[node_id]}, timeout=8.0
+                )
                 result = reply.get("result")
                 name = result.get("name") if isinstance(result, dict) else result
             except Exception as exc:
