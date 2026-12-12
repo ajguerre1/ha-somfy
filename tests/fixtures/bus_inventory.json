@@ -1,0 +1,703 @@
+{
+    "status":  "ok",
+    "started":  "2026-07-29T14:04:00.493541+00:00",
+    "host":  "\u003credacted\u003e",
+    "params_shape":  "list",
+    "node_count":  49,
+    "type_histogram":  {
+                           "Sonesse 50DC":  28,
+                           "Sonesse 30":  12,
+                           "SDN Module":  9
+                       },
+    "nodes":  [
+                  {
+                      "node_id":  "FA0025",
+                      "name":  "RoomE Bed B/O",
+                      "type":  "Sonesse 50DC",
+                      "position":  100,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010114"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA000F",
+                      "name":  "RoomF Bed B/O",
+                      "type":  "Sonesse 50DC",
+                      "position":  100,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010117"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0012",
+                      "name":  "RoomL B/O 2",
+                      "type":  "Sonesse 50DC",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "01010D"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0015",
+                      "name":  "RoomJ SH 2",
+                      "type":  "Sonesse 50DC",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "01010C"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0016",
+                      "name":  "RoomG B/O 2",
+                      "type":  "Sonesse 50DC",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010106"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0019",
+                      "name":  "RoomL B/O 3",
+                      "type":  "Sonesse 50DC",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "01010D"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA001E",
+                      "name":  "RoomE Bath SH",
+                      "type":  "Sonesse 50DC",
+                      "position":  100,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010113"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0011",
+                      "name":  "RoomJ B/O 1",
+                      "type":  "Sonesse 50DC",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "01010B"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA000B",
+                      "name":  "RoomM B/O 2",
+                      "type":  "Sonesse 30",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "01010F"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0014",
+                      "name":  "RoomL SH 2",
+                      "type":  "Sonesse 50DC",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "01010E"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA001F",
+                      "name":  "RoomA SH 1",
+                      "type":  "Sonesse 50DC",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010103"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA001B",
+                      "name":  "RoomF Bed SH",
+                      "type":  "Sonesse 50DC",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010118"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA001A",
+                      "name":  "RoomH SH 1",
+                      "type":  "Sonesse 50DC",
+                      "position":  100,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010108"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0028",
+                      "name":  "RoomH SH 2",
+                      "type":  "Sonesse 50DC",
+                      "position":  100,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010108"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA002C",
+                      "name":  "RoomI SH 1",
+                      "type":  "SDN Module",
+                      "position":  null,
+                      "position_error":  "no result key: {\u0027error\u0027: -32600, \u0027id\u0027: 1046}",
+                      "positional":  false,
+                      "groups":  [
+                                     "01010A"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0021",
+                      "name":  "RoomA B/O 1",
+                      "type":  "Sonesse 50DC",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010102"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0022",
+                      "name":  "RoomG B/O 4",
+                      "type":  "Sonesse 50DC",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010106"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0018",
+                      "name":  "RoomL SH 1",
+                      "type":  "Sonesse 50DC",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "01010E"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA002E",
+                      "name":  "RoomI SH 2",
+                      "type":  "SDN Module",
+                      "position":  null,
+                      "position_error":  "no result key: {\u0027error\u0027: -32600, \u0027id\u0027: 1058}",
+                      "positional":  false,
+                      "groups":  [
+                                     "01010A"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0026",
+                      "name":  "RoomL B/O 1",
+                      "type":  "Sonesse 50DC",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "01010D"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA001C",
+                      "name":  "RoomG B/O 1",
+                      "type":  "Sonesse 50DC",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010106"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA002D",
+                      "name":  "RoomG SH 1",
+                      "type":  "SDN Module",
+                      "position":  null,
+                      "position_error":  "no result key: {\u0027error\u0027: -32600, \u0027id\u0027: 1067}",
+                      "positional":  false,
+                      "groups":  [
+                                     "010107"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0031",
+                      "name":  "RoomI B/O 3",
+                      "type":  "SDN Module",
+                      "position":  null,
+                      "position_error":  "no result key: {\u0027error\u0027: -32600, \u0027id\u0027: 1070}",
+                      "positional":  false,
+                      "groups":  [
+                                     "010109"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0006",
+                      "name":  "RoomM SH 1",
+                      "type":  "Sonesse 30",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010110"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0020",
+                      "name":  "RoomA SH 2",
+                      "type":  "Sonesse 50DC",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010103"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0024",
+                      "name":  "RoomK SH",
+                      "type":  "Sonesse 50DC",
+                      "position":  100,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010119"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA000E",
+                      "name":  "RoomL SH 3",
+                      "type":  "Sonesse 50DC",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "01010E"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0002",
+                      "name":  "RoomB B/O 2",
+                      "type":  "Sonesse 30",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010104"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0023",
+                      "name":  "RoomA B/O 2",
+                      "type":  "Sonesse 50DC",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010102"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0003",
+                      "name":  "RoomB SH 1",
+                      "type":  "Sonesse 30",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010105"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA002A",
+                      "name":  "RoomG SH 2",
+                      "type":  "SDN Module",
+                      "position":  null,
+                      "position_error":  "no result key: {\u0027error\u0027: -32600, \u0027id\u0027: 1094}",
+                      "positional":  false,
+                      "groups":  [
+                                     "010107"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0008",
+                      "name":  "RoomB B/O 3",
+                      "type":  "Sonesse 30",
+                      "position":  false,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0027",
+                      "name":  "RoomF Bath SH",
+                      "type":  "Sonesse 50DC",
+                      "position":  100,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010116"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0017",
+                      "name":  "RoomJ B/O 2",
+                      "type":  "Sonesse 50DC",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "01010B"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA000A",
+                      "name":  "RoomB SH 2",
+                      "type":  "Sonesse 30",
+                      "position":  false,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010105"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA000C",
+                      "name":  "RoomG B/O 3",
+                      "type":  "Sonesse 30",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010106"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0001",
+                      "name":  "RoomM B/O 1",
+                      "type":  "Sonesse 30",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "01010F"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0013",
+                      "name":  "RoomE Bed SH",
+                      "type":  "Sonesse 50DC",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010115"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0010",
+                      "name":  "RoomJ SH 1",
+                      "type":  "Sonesse 50DC",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "01010C"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0009",
+                      "name":  "RoomB SH 3",
+                      "type":  "Sonesse 30",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010105"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA001D",
+                      "name":  "RoomC B/O",
+                      "type":  "Sonesse 50DC",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010111"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA000D",
+                      "name":  "RoomA B/O 3",
+                      "type":  "Sonesse 50DC",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010102"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0005",
+                      "name":  "RoomB SH 4",
+                      "type":  "Sonesse 30",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010105"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0007",
+                      "name":  "RoomM SH 2",
+                      "type":  "Sonesse 30",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010110"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0030",
+                      "name":  "RoomI B/O 1",
+                      "type":  "SDN Module",
+                      "position":  null,
+                      "position_error":  "no result key: {\u0027error\u0027: -32600, \u0027id\u0027: 1136}",
+                      "positional":  false,
+                      "groups":  [
+                                     "010109"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA002B",
+                      "name":  "RoomI SH 3",
+                      "type":  "SDN Module",
+                      "position":  null,
+                      "position_error":  "no result key: {\u0027error\u0027: -32600, \u0027id\u0027: 1139}",
+                      "positional":  false,
+                      "groups":  [
+                                     "01010A"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA002F",
+                      "name":  "RoomI B/O 2",
+                      "type":  "SDN Module",
+                      "position":  null,
+                      "position_error":  "no result key: {\u0027error\u0027: -32600, \u0027id\u0027: 1142}",
+                      "positional":  false,
+                      "groups":  [
+                                     "010109"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0004",
+                      "name":  "RoomB B/O 1",
+                      "type":  "Sonesse 30",
+                      "position":  0,
+                      "position_error":  null,
+                      "positional":  true,
+                      "groups":  [
+                                     "010104"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  },
+                  {
+                      "node_id":  "FA0029",
+                      "name":  "RoomD SH",
+                      "type":  "SDN Module",
+                      "position":  null,
+                      "position_error":  "no result key: {\u0027error\u0027: -32600, \u0027id\u0027: 1148}",
+                      "positional":  false,
+                      "groups":  [
+                                     "010112"
+                                 ],
+                      "groups_error":  null,
+                      "info_error":  null,
+                      "info_attempts":  1
+                  }
+              ],
+    "notifications":  [
+
+                      ]
+}

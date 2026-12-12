@@ -1,0 +1,93 @@
+{
+  "_comment": [
+    "Verbatim wire samples captured from a Somfy Connect UAI+ (HW 04.04 / FW 02.03.11)",
+    "on 2026-07-29. Whitespace is reproduced EXACTLY as the gateway emits it -- note that",
+    "it is inconsistent between reply kinds, so a parser must not depend on formatting.",
+    "Credentials are redacted. Node IDs are made up: each real ID has its own stand-in, FA0001 upwards, in the real IDs' order. Type strings are real and are the point.",
+    "Control bytes are given as hex rather than embedded literally, so this file stays",
+    "valid JSON and safe to pass through tooling."
+  ],
+
+  "handshake": {
+    "_comment": [
+      "Prompts are NOT newline-terminated, so the transport must read until a substring",
+      "rather than until a line ending. The success banner carries a trailing NUL byte."
+    ],
+    "user_prompt": "User:",
+    "password_prompt": "Password:",
+    "connected_prompt": "Connected:",
+    "connected_banner_hex": "436f6e6e65637465643a0a00",
+    "connected_banner_note": "decodes to 'Connected:' + LF + NUL"
+  },
+
+  "requests": {
+    "_comment": "params is a LIST of single-key dicts. A bare dict is the wrong shape (PROTO-03).",
+    "ping_all": "{\"method\":\"sdn.status.ping\",\"params\":[{\"targetID\":\"*\"}],\"id\":1001}",
+    "info": "{\"method\":\"sdn.status.info\",\"params\":[{\"targetID\":\"FA0025\"}],\"id\":1002}",
+    "position": "{\"method\":\"sdn.status.position\",\"params\":[{\"targetID\":\"FA002C\"}],\"id\":1046}",
+    "group_get": "{\"method\":\"sdn.group.get\",\"params\":[{\"targetID\":\"FA002C\"}],\"id\":1047}"
+  },
+
+  "responses": {
+    "ping_all": "{ \"result\" : [ \"FA0025\",\"FA000F\",\"FA002C\"],\"id\":1001}",
+
+    "info_sonesse_50dc": "{ \"result\" : { \"name\" : \"RoomE Bed B/O\",\"type\":\"Sonesse 50DC\"},\"id\":1002}",
+    "info_sonesse_30": "{ \"result\" : { \"name\" : \"RoomB SH 2\",\"type\":\"Sonesse 30\"},\"id\":1105}",
+    "info_sdn_module": "{ \"result\" : { \"name\" : \"RoomI SH 1\",\"type\":\"SDN Module\"},\"id\":1045}",
+
+    "position_numeric": "{\"result\":100,\"id\":1003}",
+    "position_zero": "{\"result\":0,\"id\":1004}",
+
+    "position_false": {
+      "_comment": [
+        "A position-CAPABLE Sonesse 30 can reply false, meaning position is currently",
+        "unknown -- not that the motor lacks the feature. Beware: bool subclasses int in",
+        "Python, so isinstance(False, int) is True and a naive check reads this as 0."
+      ],
+      "line": "{\"result\":false,\"id\":1106}"
+    },
+
+    "position_unsupported": {
+      "_comment": [
+        "How an Irismo/SDN Module refuses position. Note `error` is a bare integer, NOT a",
+        "JSON-RPC error object, and there is no `result` key at all."
+      ],
+      "line": "{\"error\":-32600,\"id\":1046}"
+    },
+
+    "group_get": "{\"result\":[\"01010A\"],\"id\":1047}",
+    "group_get_multi": "{\"result\":[\"010105\",\"010109\"],\"id\":1108}",
+    "group_get_empty": "{\"result\":[],\"id\":8904}"
+  },
+
+  "type_strings_observed": {
+    "_comment": "Complete set seen across all 49 nodes on this bus.",
+    "Sonesse 50DC": { "count": 28, "positional": true },
+    "Sonesse 30": { "count": 12, "positional": true },
+    "SDN Module": {
+      "count": 9,
+      "positional": false,
+      "_comment": [
+        "This is the Irismo answer (PROTO-02). All 9 Irismo motors, each behind a Somfy",
+        "1811129 SDN bridge, report this identical string. The gateway describes the",
+        "BRIDGE MODULE, not the motor -- so the word 'Irismo' never appears on the wire.",
+        "Any classifier keyed on 'irismo' would miss every one of them."
+      ]
+    }
+  },
+
+  "group_addressing": {
+    "_comment": [
+      "Group ID = '0101' + two hex digits of the 1-based group index used by",
+      "GET /somfy_groups.json. Verified against all 24 groups that returned members.",
+      "Group 1 ('ALL') returns no membership -- it behaves as a broadcast, not a stored group."
+    ],
+    "formula": "0101{index:02X}",
+    "examples": {
+      "010106": { "index": 6, "name": "RoomG B/O" },
+      "01010C": { "index": 12, "name": "RoomJ SH" },
+      "010112": { "index": 18, "name": "RoomD SH" },
+      "010119": { "index": 25, "name": "RoomK SH" }
+    }
+  }
+}
