@@ -23,6 +23,7 @@ from __future__ import annotations
 import codecs
 import io
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -247,8 +248,14 @@ def _fast_import(repo: Path, commits: list[tuple[str, dict[str, bytes | None]]])
 
 
 @pytest.fixture
-def history(tmp_path: Path) -> tuple[Path, list[str]]:
-    """Six commits on main: where the invented terms go in, and where one comes out."""
+def history(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, list[str]]:
+    """Six commits on main: where the invented terms go in, and where one comes out.
+
+    Git sets `GIT_DIR` and friends for a hook, and `.githooks/pre-push` runs this file: left in
+    place, they would point every git command here at the real repository, not the temporary one.
+    """
+    for name in [name for name in os.environ if name.startswith("GIT_")]:
+        monkeypatch.delenv(name)
     repo = tmp_path / "repo"
     subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
     utf16 = codecs.BOM_UTF16_LE + "export\r\nanother-invented-one\r\n".encode("utf-16-le")
