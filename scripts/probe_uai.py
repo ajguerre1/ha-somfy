@@ -37,7 +37,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from node_ids import real_ids
+from node_ids import masked_console, real_ids
 
 # --------------------------------------------------------------------------
 # Safety gate. Read-only methods only -- no move/set/preset methods, ever.
@@ -506,4 +506,5 @@ def _write_outputs(
 
 
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(main()))
+    with masked_console():
+        raise SystemExit(asyncio.run(main()))

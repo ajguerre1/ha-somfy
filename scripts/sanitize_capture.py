@@ -7,7 +7,9 @@ Reads the capture, for example a fresh inventory from probe_uai.py kept in the g
 and writes the result to the second path. Every real ID in `local/node-ids.json` (see node_ids.py),
 plain (`AAA111`) or dotted (`AA.A1.11`) and in any case, becomes its made-up ID in the same form and
 case. A node ID the table doesn't have, wherever the capture names a node (`node_id`, `NODE`,
-`targetID`, `members`), gets the next free `FA` ID, and the table records it.
+`targetID`, `members`, or the `result` list of a ping), gets the next free `FA` ID, and the table
+records it. Group IDs (`0101` and the index), which a `sdn.group.get` reply lists the same way, are
+left alone.
 
 Node IDs only: names, the gateway's address and anything else from the site stay as they are, so
 read the result before it is committed. Nothing here prints a real ID.
@@ -24,17 +26,28 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from node_ids import MADE_UP, TABLE, NodeTableError, dotted, find_local_file, load_table, normalise
+from node_ids import (
+    GROUP,
+    MADE_UP,
+    TABLE,
+    NodeTableError,
+    dotted,
+    find_local_file,
+    load_table,
+    normalise,
+)
 
 _ID = r"[0-9A-Fa-f]{2}(?:\.?[0-9A-Fa-f]{2}){2}"
 _PLAIN = re.compile(r"^[0-9A-Fa-f]{6}$")
 _DOTTED = re.compile(r"^[0-9A-Fa-f]{2}\.[0-9A-Fa-f]{2}\.[0-9A-Fa-f]{2}$")
 
-#: Where a capture names a node: a key holding one ID, or a list of them. The optional backslashes
-#: also catch these inside a JSON-escaped string, such as a raw reply kept in `notifications`.
-_NODE_VALUE = re.compile(rf'\\?"(?:node_id|NODE|targetID)\\?"\s*:\s*\\?"({_ID})\\?"')
-_NODE_LIST = re.compile(r'\\?"members\\?"\s*:\s*\[([^\]]*)\]')
-_QUOTED_ID = re.compile(rf'\\?"({_ID})\\?"')
+#: Where a capture names a node: a key holding one ID, or a list of them (`result` is a ping's
+#: reply). The optional backslashes also catch these inside a JSON-escaped string, such as a raw
+#: reply kept in `notifications`, and single quotes catch a Python repr that a probe printed.
+_Q = r"""\\?["']"""
+_NODE_VALUE = re.compile(rf"{_Q}(?:node_id|NODE|targetID){_Q}\s*:\s*{_Q}({_ID}){_Q}")
+_NODE_LIST = re.compile(rf"{_Q}(?:members|result){_Q}\s*:\s*\[([^\]]*)\]")
+_QUOTED_ID = re.compile(rf"{_Q}({_ID}){_Q}")
 
 
 def _node_ids_named(text: str) -> set[str]:
@@ -42,7 +55,8 @@ def _node_ids_named(text: str) -> set[str]:
     found = [m.group(1) for m in _NODE_VALUE.finditer(text)]
     for listed in _NODE_LIST.finditer(text):
         found.extend(m.group(1) for m in _QUOTED_ID.finditer(listed.group(1)))
-    return {normalise(i) for i in found if _PLAIN.match(i) or _DOTTED.match(i)}
+    ids = {normalise(i) for i in found if _PLAIN.match(i) or _DOTTED.match(i)}
+    return {i for i in ids if not GROUP.match(i)}
 
 
 def _next_free(taken: set[str]) -> str:
@@ -50,6 +64,8 @@ def _next_free(taken: set[str]) -> str:
     n = max((int(i[2:], 16) for i in taken if MADE_UP.match(i)), default=0) + 1
     while f"FA{n:04X}" in taken:
         n += 1
+    if not MADE_UP.match(f"FA{n:04X}"):
+        raise NodeTableError("no made-up ID is left in FA0001 to FA00FF; nothing was written")
     return f"FA{n:04X}"
 
 

@@ -24,7 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from node_ids import real_ids
+from node_ids import mask, masked_console, real_ids
 from probe_uai import DEFAULT_PORT, SECRETS_FILE, UaiProbe
 
 # Only status/group reads. Anything else is refused below.
@@ -80,7 +80,8 @@ async def main() -> int:
             for label, node in (("irismo", IRISMO), ("sonesse", SONESSE)):
                 try:
                     reply = await probe.request(method, {"targetID": address[node]}, timeout=5.0)
-                    body = json.dumps(reply, separators=(",", ":"))
+                    # Masked before it is cut short, so no real ID is cut in half.
+                    body = mask(json.dumps(reply, separators=(",", ":")))
                 except Exception as exc:
                     body = f"{type(exc).__name__}"
                 print(f"  {method:<24} {label:<8} -> {body[:110]}")
@@ -97,4 +98,5 @@ async def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(main()))
+    with masked_console():
+        raise SystemExit(asyncio.run(main()))

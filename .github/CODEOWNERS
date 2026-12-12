@@ -33,11 +33,14 @@ conftest.py          @ajguerre1
 # Diagnostics go into public issues; TO_REDACT keeps the gateway's credentials out of them
 /custom_components/ha_somfy/diagnostics.py    @ajguerre1
 # The probes reach the real gateway and bus and read the secrets file, and probe_irismo_stop.py
-# moves a blind; node_ids.py and sanitize_capture.py keep the real node IDs in local/
+# moves a blind; node_ids.py and sanitize_capture.py keep the real node IDs in local/ and off the
+# screen, and site_data.py is the pre-push check of what a push sends
 /scripts/                                     @ajguerre1
-# This repo's own guards: no site data and no real node ID in a public repo, a read-only probe,
-# and redacted diagnostics
+# This repo's own guards: no site data and no real node ID in a public repo (and none on the
+# probes' screen), a read-only probe and a stop probe held to its one blind, and redacted
+# diagnostics
 /tests/test_no_site_data.py                   @ajguerre1
 /tests/test_made_up_node_ids.py               @ajguerre1
 /tests/test_probe_safety.py                   @ajguerre1
+/tests/test_node_ids.py                       @ajguerre1
 /tests/ha/test_diagnostics.py                 @ajguerre1

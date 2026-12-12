@@ -120,10 +120,10 @@ def test_all_sonesse_group_has_a_position_slider(coordinator) -> None:
 def test_mixed_group_falls_back_to_least_capable(coordinator) -> None:
     """No mixed group exists on the reference bus, but claiming SET_POSITION
     for a group containing an Irismo would reintroduce the original bug."""
-    coordinator.groups["0101FF"] = GroupInfo(
-        group_id="0101FF", index=255, name="Mixed", members=[SONESSE_ID, IRISMO_ID]
+    coordinator.groups["01011F"] = GroupInfo(
+        group_id="01011F", index=31, name="Mixed", members=[SONESSE_ID, IRISMO_ID]
     )
-    group = SomfyGroupCover(coordinator, coordinator.entry, coordinator.groups["0101FF"])
+    group = SomfyGroupCover(coordinator, coordinator.entry, coordinator.groups["01011F"])
     assert CoverEntityFeature.SET_POSITION not in group.supported_features
 
 
@@ -136,10 +136,10 @@ def test_group_position_ignores_members_with_unknown_position(coordinator) -> No
         capability=Capability.POSITIONAL,
         position=None,
     )
-    coordinator.groups["0101FE"] = GroupInfo(
-        group_id="0101FE", index=254, name="Partial", members=[SONESSE_ID, "AAAAAA"]
+    coordinator.groups["01011E"] = GroupInfo(
+        group_id="01011E", index=30, name="Partial", members=[SONESSE_ID, "AAAAAA"]
     )
-    group = SomfyGroupCover(coordinator, coordinator.entry, coordinator.groups["0101FE"])
+    group = SomfyGroupCover(coordinator, coordinator.entry, coordinator.groups["01011E"])
     # Only SONESSE_ID contributes; gateway 0 maps to HA 100.
     assert group.current_cover_position == 100
 

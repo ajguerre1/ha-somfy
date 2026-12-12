@@ -31,7 +31,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from node_ids import real_ids
+from node_ids import masked_console, real_ids
 
 SECRETS_FILE = Path(__file__).resolve().parent / "secrets.local.json"
 TIMEOUT = 15
@@ -133,4 +133,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    with masked_console():
+        raise SystemExit(main())

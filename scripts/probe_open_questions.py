@@ -26,7 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from node_ids import dotted, real_ids
+from node_ids import dotted, mask, masked_console, real_ids
 from probe_uai import DEFAULT_PORT, READ_ONLY_METHODS, SECRETS_FILE, UaiProbe
 
 SAMPLE_NODE = "FA0025"
@@ -42,18 +42,21 @@ METHOD_PAIRS = [
 
 
 def http_get(url: str, credentials: tuple[str, str] | None = None) -> tuple[int, str]:
-    """GET a URL, optionally with HTTP basic auth. Returns (status, body head)."""
+    """GET a URL, optionally with HTTP basic auth. Returns (status, body head).
+
+    The body is masked (node_ids.mask) before it is cut short, so no real ID is cut in half.
+    """
     request = urllib.request.Request(url)
     if credentials is not None:
         token = base64.b64encode(":".join(credentials).encode()).decode()
         request.add_header("Authorization", f"Basic {token}")
     try:
         with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT) as response:
-            return response.status, response.read().decode("utf-8", errors="replace")[:400]
+            return response.status, mask(response.read().decode("utf-8", errors="replace"))[:400]
     except urllib.error.HTTPError as err:
-        return err.code, err.reason or ""
+        return err.code, mask(err.reason or "")
     except (urllib.error.URLError, TimeoutError, OSError) as err:
-        return 0, str(err)
+        return 0, mask(str(err))
 
 
 async def main() -> int:
@@ -113,4 +116,5 @@ async def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(main()))
+    with masked_console():
+        raise SystemExit(asyncio.run(main()))

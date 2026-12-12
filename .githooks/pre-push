@@ -1,29 +1,31 @@
 #!/bin/sh
 #
 # pre-push: the site-data check, before a push publishes anything. This repo is public, and every
-# node ID in it is made up; the real ones are the denylist in the gitignored local/site-terms.txt.
-# This runs tests/test_no_site_data.py, which reads that list from this checkout or, from a
-# worktree, from the main checkout, and refuses the push when a file git tracks holds a term.
+# node ID in it is made up. The real ones are in the gitignored local/: the denylist
+# local/site-terms.txt and the table local/node-ids.json, read from this checkout or, from a
+# worktree, from the main checkout. Both feed the terms (scripts/site_data.py).
 #
-# With no list the check is off: the hook says so and lets the push go ahead. A fresh clone and CI
-# have no list; tests/test_made_up_node_ids.py is the check CI runs without one.
+# 1. What the push sends: scripts/site_data.py reads the lines git passes on stdin and checks each
+#    commit's message and added lines, `git log -p --text` over remote..local (for a new branch,
+#    local --not --remotes; a delete is skipped). A hit names the commits' SHAs, never the term.
+# 2. What is checked out: tests/test_no_site_data.py (every file git tracks, or is about to) and
+#    tests/test_made_up_node_ids.py (every 6-hex token is a made-up ID, a placeholder or a group).
+#
+# With neither file the site-data check is off: the hook says so, runs the made-up ID test when it
+# can, and lets the push go ahead. A fresh clone and CI have no list; CI runs the made-up ID test.
 #
 # Installed with the pre-commit hook, once per clone (worktrees share it):
 #     git config core.hooksPath .githooks
 
 ROOT=$(git rev-parse --show-toplevel) || exit 1
 cd "$ROOT" || exit 1
+COMMON=$(git rev-parse --git-common-dir) || exit 1
+# A worktree's local/ is empty: the lists live in the main checkout, next to its .git.
+MAIN=$(cd "$COMMON/.." && pwd) || exit 1
 
-LIST=local/site-terms.txt
-if [ ! -f "$LIST" ]; then
-    # A worktree's local/ is empty: the list lives in the main checkout, next to its .git.
-    common=$(git rev-parse --git-common-dir) || exit 1
-    LIST="$(cd "$common/.." && pwd)/local/site-terms.txt"
-fi
-if [ ! -f "$LIST" ]; then
-    echo "pre-push: site-data check is off: no local/site-terms.txt in this checkout or the main checkout"
-    exit 0
-fi
+has_list() {
+    [ -f "$1/local/site-terms.txt" ] || [ -f "$1/local/node-ids.json" ]
+}
 
 PY=
 for candidate in .venv/Scripts/python.exe .venv/bin/python python3 python py; do
@@ -32,14 +34,41 @@ for candidate in .venv/Scripts/python.exe .venv/bin/python python3 python py; do
         break
     fi
 done
+
+run_tests() {
+    "$PY" -m pytest "$@" -q -rs --no-header --tb=short -p no:cacheprovider </dev/null
+}
+
+if ! has_list "$ROOT" && ! has_list "$MAIN"; then
+    echo "pre-push: site-data check is off: no local/site-terms.txt or local/node-ids.json in this checkout or the main checkout"
+    if [ -z "$PY" ]; then
+        echo "pre-push: no Python with pytest either, so tests/test_made_up_node_ids.py runs in CI only"
+        exit 0
+    fi
+    echo "pre-push: made-up ID check (tests/test_made_up_node_ids.py)"
+    if ! run_tests tests/test_made_up_node_ids.py; then
+        echo "pre-push: push refused. A 6-hex token above is no made-up ID, or the check failed." >&2
+        exit 1
+    fi
+    exit 0
+fi
+
 if [ -z "$PY" ]; then
     echo "pre-push: the site-data list is here, but no Python with pytest is, so the check can't run." >&2
     echo "pre-push: push refused. Install pytest (or create .venv), then push again." >&2
     exit 1
 fi
 
-echo "pre-push: site-data check (tests/test_no_site_data.py)"
-if ! "$PY" -m pytest tests/test_no_site_data.py -q -rs --no-header --tb=short -p no:cacheprovider; then
+echo "pre-push: what this push sends (scripts/site_data.py)"
+if ! "$PY" scripts/site_data.py pre-push; then
+    echo "" >&2
+    echo "pre-push: push refused. A commit above holds site data, or the check itself failed." >&2
+    echo "pre-push: those commits aren't published yet: take the site data out of them, then push again." >&2
+    exit 1
+fi
+
+echo "pre-push: what is checked out (tests/test_no_site_data.py, tests/test_made_up_node_ids.py)"
+if ! run_tests tests/test_no_site_data.py tests/test_made_up_node_ids.py; then
     echo "" >&2
     echo "pre-push: push refused. A file above holds site data, or the check itself failed." >&2
     echo "pre-push: take the site data out (scripts/sanitize_capture.py swaps node IDs), then push again." >&2

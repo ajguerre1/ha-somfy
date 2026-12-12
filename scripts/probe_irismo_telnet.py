@@ -42,7 +42,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import probe_uai
-from node_ids import real_ids
+from node_ids import masked_console, real_ids
 from probe_uai import DEFAULT_PORT, SECRETS_FILE, UaiProbe
 
 _ALLOWED = re.compile(r"^(sdn\.)?(status|group)\.[a-z]+$")
@@ -167,4 +167,5 @@ async def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(main()))
+    with masked_console():
+        raise SystemExit(asyncio.run(main()))

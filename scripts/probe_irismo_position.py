@@ -27,7 +27,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from node_ids import real_ids
+from node_ids import masked_console, real_ids
 from probe_uai import DEFAULT_PORT, SECRETS_FILE, UaiProbe
 
 HTTP_TIMEOUT = 15
@@ -148,4 +148,5 @@ async def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(main()))
+    with masked_console():
+        raise SystemExit(asyncio.run(main()))

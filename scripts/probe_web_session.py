@@ -23,7 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from node_ids import dotted, real_ids
+from node_ids import dotted, mask, masked_console, real_ids
 
 SECRETS_FILE = Path(__file__).resolve().parent / "secrets.local.json"
 TIMEOUT = 15
@@ -37,13 +37,14 @@ def make_opener() -> urllib.request.OpenerDirector:
 
 
 def get(opener, url: str) -> tuple[int, str]:
+    """(status, body), the body masked (node_ids.mask) before anything cuts it short."""
     try:
         with opener.open(url, timeout=TIMEOUT) as response:
-            return response.status, response.read().decode("utf-8", errors="replace")
+            return response.status, mask(response.read().decode("utf-8", errors="replace"))
     except urllib.error.HTTPError as err:
-        return err.code, err.reason or ""
+        return err.code, mask(err.reason or "")
     except (urllib.error.URLError, TimeoutError, OSError) as err:
-        return 0, str(err)
+        return 0, mask(str(err))
 
 
 def main() -> int:
@@ -93,4 +94,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    with masked_console():
+        raise SystemExit(main())

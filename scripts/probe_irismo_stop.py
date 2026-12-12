@@ -16,9 +16,11 @@ Two questions, one experiment:
 
 Safety, in order:
 
-* The target is hardcoded to ONE node and checked before every send.
+* The target is hardcoded to ONE node, and the ID each command carries is checked
+  against that node's real ID before every send.
 * Only three methods are permitted, checked before every send.
 * The sequence restores the blind to the state it started in.
+* What it prints goes through node_ids.mask(): the screen shows made-up IDs only.
 
     python scripts/probe_irismo_stop.py --yes-move-a-blind
 """
@@ -37,7 +39,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from node_ids import real_ids
+from node_ids import masked_console, real_ids
 
 SECRETS = Path(__file__).resolve().parent / "secrets.local.json"
 
@@ -47,11 +49,17 @@ TRAVEL_BEFORE_STOP = 4.0  # owner's estimate of a safe mid-travel moment
 OBSERVE = 6.0
 
 
-def vet(method: str, target: str) -> None:
+def vet(method: str, address: str) -> None:
+    """Refuse a command unless it is a permitted method, sent to TARGET's real ID.
+
+    `address` is the ID the command is about to carry. It is checked against what the table says
+    TARGET is, looked up again here, so a Session built with any other node's ID can't send. The
+    error names TARGET, never a real ID.
+    """
     if method not in PERMITTED:
         raise RuntimeError(f"refusing {method!r}: not one of {sorted(PERMITTED)}")
-    if target != TARGET:
-        raise RuntimeError(f"refusing to command {target!r}: this script only touches {TARGET}")
+    if address != real_ids([TARGET])[TARGET]:
+        raise RuntimeError(f"refusing to command a node that isn't {TARGET}: it is the only one")
 
 
 class Session:
@@ -111,11 +119,9 @@ class Session:
         self._task = asyncio.create_task(self._listen())
 
     async def command(self, method: str, msg_id: int) -> None:
-        vet(method, TARGET)
-        payload = json.dumps(
-            {"method": method, "params": [{"targetID": self.address}], "id": msg_id},
-            separators=(",", ":"),
-        )
+        message = {"method": method, "params": [{"targetID": self.address}], "id": msg_id}
+        vet(message["method"], message["params"][0]["targetID"])
+        payload = json.dumps(message, separators=(",", ":"))
         self.log.append((self._stamp(), "-->", payload))
         await self._send(payload)
 
@@ -205,4 +211,5 @@ async def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(main()))
+    with masked_console():
+        raise SystemExit(asyncio.run(main()))
