@@ -34,6 +34,12 @@ jobs:
         with:
           python-version: "3.14"
       - run: pip install -r requirements-test.txt
+      # The repo's guards first, each in a process of its own (AGENTIC_SDLC.md §3).
+      - run: pytest -c pyproject.toml -p no:cacheprovider tests/test_no_site_data.py -v
+      - run: pytest -c pyproject.toml -p no:cacheprovider tests/test_made_up_node_ids.py -v
+      - run: pytest -c pyproject.toml -p no:cacheprovider tests/test_probe_safety.py -v
+      - run: pytest -c pyproject.toml -p no:cacheprovider tests/test_node_ids.py -v
+      - run: pytest -c pyproject.toml -p no:cacheprovider tests/ha/test_diagnostics.py -v
       - run: pytest tests/ -v
 
   hassfest:

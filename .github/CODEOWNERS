@@ -4,15 +4,18 @@
 
 # Every repo
 /.github/            @ajguerre1
-/.claude/            @ajguerre1
 /.githooks/          @ajguerre1
-/AGENTS.md           @ajguerre1
-/CLAUDE.md           @ajguerre1
-/.mcp.json           @ajguerre1
 /.gitleaks.toml      @ajguerre1
 /.gitleaksignore     @ajguerre1
 /.gitattributes      @ajguerre1
 /.gitignore          @ajguerre1
+# Agent instructions and config, wherever they sit: Claude Code and Codex read nested copies
+.claude/             @ajguerre1
+.mcp.json            @ajguerre1
+AGENTS.md            @ajguerre1
+AGENTS.override.md   @ajguerre1
+CLAUDE.md            @ajguerre1
+CLAUDE.local.md      @ajguerre1
 # Dependency manifests, and the files that set the Home Assistant and HACS versions
 pyproject.toml       @ajguerre1
 requirements*.txt    @ajguerre1
@@ -45,3 +48,8 @@ conftest.py          @ajguerre1
 /tests/test_probe_safety.py                   @ajguerre1
 /tests/test_node_ids.py                       @ajguerre1
 /tests/ha/test_diagnostics.py                 @ajguerre1
+# The guards run first, each alone, and every file their processes load is critical: the
+# conftest.py files (above), scripts/ and the integration's critical modules, and the two
+# package markers below
+/tests/__init__.py                            @ajguerre1
+/tests/ha/__init__.py                         @ajguerre1
