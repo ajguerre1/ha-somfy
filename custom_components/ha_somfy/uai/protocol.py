@@ -3,7 +3,7 @@
 The gateway speaks a JSON-RPC-ish dialect over TCP 23, one message per line.
 It has several quirks that were confirmed against real hardware
 (HW 04.04 / FW 02.03.11) and are documented in
-docs/ai/design/feature-uai-protocol.md:
+docs/design/feature-uai-protocol.md:
 
 * `params` is a LIST of single-key dicts, not a bare dict.
 * Errors come back as a bare integer under `error`, not a JSON-RPC error

@@ -24,6 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from node_ids import mask, masked_console, real_ids
 from probe_uai import DEFAULT_PORT, SECRETS_FILE, UaiProbe
 
 # Only status/group reads. Anything else is refused below.
@@ -55,6 +56,8 @@ def assert_safe(method: str) -> None:
 
 
 async def main() -> int:
+    # The made-up IDs above are this repo's; the bus answers to the real ones (node_ids.py).
+    address = real_ids([IRISMO, SONESSE])
     secrets = json.loads(SECRETS_FILE.read_text(encoding="utf-8"))
     probe = UaiProbe(
         secrets["host"],
@@ -76,15 +79,18 @@ async def main() -> int:
         for method in CANDIDATES:
             for label, node in (("irismo", IRISMO), ("sonesse", SONESSE)):
                 try:
-                    reply = await probe.request(method, {"targetID": node}, timeout=5.0)
-                    body = json.dumps(reply, separators=(",", ":"))
+                    reply = await probe.request(method, {"targetID": address[node]}, timeout=5.0)
+                    # Masked before it is cut short, so no real ID is cut in half.
+                    body = mask(json.dumps(reply, separators=(",", ":")))
                 except Exception as exc:
                     body = f"{type(exc).__name__}"
                 print(f"  {method:<24} {label:<8} -> {body[:110]}")
         print()
         print("  --- known-good control ---")
         for label, node in (("irismo", IRISMO), ("sonesse", SONESSE)):
-            reply = await probe.request("sdn.status.position", {"targetID": node}, timeout=5.0)
+            reply = await probe.request(
+                "sdn.status.position", {"targetID": address[node]}, timeout=5.0
+            )
             print(f"  {'sdn.status.position':<24} {label:<8} -> {reply}")
     finally:
         await probe.close()
@@ -92,4 +98,5 @@ async def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(main()))
+    with masked_console():
+        raise SystemExit(asyncio.run(main()))

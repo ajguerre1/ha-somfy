@@ -22,11 +22,16 @@ STRICTLY QUERY-ONLY -- HTTP GETs only, no telnet, nothing that can move a blind.
 from __future__ import annotations
 
 import json
+import sys
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from node_ids import masked_console, real_ids
 
 SECRETS_FILE = Path(__file__).resolve().parent / "secrets.local.json"
 TIMEOUT = 15
@@ -81,13 +86,15 @@ def attempt(host: str, node_id: str) -> tuple[str, str]:
 
 
 def main() -> int:
+    # The made-up IDs above are this repo's; the bus answers to the real ones (node_ids.py).
+    address = real_ids(IRISMO + SONESSE)
     secrets = json.loads(SECRETS_FILE.read_text(encoding="utf-8"))
     host = secrets["host"]
     print(f"pilot.htm session: HTTP {login(host, secrets.get('web_password', ''))}\n")
 
     print("=== 1. Same node, 6 times in a row ===")
     for node_id in ("FA0029", "FA0025"):
-        outcomes = [attempt(host, node_id) for _ in range(6)]
+        outcomes = [attempt(host, address[node_id]) for _ in range(6)]
         print(f"  {node_id}: " + "  ".join(f"{o}{'/' + p if p else ''}" for o, p in outcomes))
 
     print()
@@ -98,7 +105,7 @@ def main() -> int:
         tries: list[str] = []
         position = ""
         for _ in range(5):
-            outcome, pos = attempt(host, node_id)
+            outcome, pos = attempt(host, address[node_id])
             tries.append(outcome)
             if outcome == "ok":
                 position = pos
@@ -126,4 +133,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    with masked_console():
+        raise SystemExit(main())

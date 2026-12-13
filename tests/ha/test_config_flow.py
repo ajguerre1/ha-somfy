@@ -42,8 +42,11 @@ async def test_flow_completes_and_creates_an_entry(hass, nodes) -> None:
         assert result["step_id"] == "confirm"
 
         # Submitting the confirm step must create the entry, not redisplay
-        # the form.
-        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+        # the form. Home Assistant then sets the new entry up, which would
+        # open a real connection to the gateway; this test is about the flow.
+        with patch("custom_components.ha_somfy.async_setup_entry", return_value=True):
+            result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+            await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_HOST] == ENTRY_DATA[CONF_HOST]

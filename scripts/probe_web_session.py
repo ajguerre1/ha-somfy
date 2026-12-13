@@ -21,11 +21,13 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from node_ids import dotted, mask, masked_console, real_ids
+
 SECRETS_FILE = Path(__file__).resolve().parent / "secrets.local.json"
 TIMEOUT = 15
-SAMPLE_NODE = "FA.00.25"
-
-GATED = ["somfy_devices.json", f"somfy_presets.json?{SAMPLE_NODE}"]
+SAMPLE_NODE = "FA0025"  # made up; the bus answers to the real ID (node_ids.py)
 
 
 def make_opener() -> urllib.request.OpenerDirector:
@@ -35,16 +37,23 @@ def make_opener() -> urllib.request.OpenerDirector:
 
 
 def get(opener, url: str) -> tuple[int, str]:
+    """(status, body), the body masked (node_ids.mask) before anything cuts it short."""
     try:
         with opener.open(url, timeout=TIMEOUT) as response:
-            return response.status, response.read().decode("utf-8", errors="replace")
+            return response.status, mask(response.read().decode("utf-8", errors="replace"))
     except urllib.error.HTTPError as err:
-        return err.code, err.reason or ""
+        return err.code, mask(err.reason or "")
     except (urllib.error.URLError, TimeoutError, OSError) as err:
-        return 0, str(err)
+        return 0, mask(str(err))
 
 
 def main() -> int:
+    presets = "somfy_presets.json?"
+    # What each gated page is called here, and the path with the real node in it.
+    gated = {
+        "somfy_devices.json": "somfy_devices.json",
+        presets + dotted(SAMPLE_NODE): presets + dotted(real_ids([SAMPLE_NODE])[SAMPLE_NODE]),
+    }
     secrets = json.loads(SECRETS_FILE.read_text(encoding="utf-8"))
     host = secrets["host"]
     web_password = secrets.get("web_password")
@@ -56,9 +65,9 @@ def main() -> int:
     base = f"http://{host}"
 
     print("=== before login ===")
-    for path in GATED:
+    for label, path in gated.items():
         status, body = get(opener, f"{base}/{path}")
-        print(f"  {path:<34} -> HTTP {status}  {body[:80]!r}")
+        print(f"  {label:<34} -> HTTP {status}  {body[:80]!r}")
 
     print()
     print("=== login: GET /password.cgi?VERIFY=... ===")
@@ -76,13 +85,14 @@ def main() -> int:
 
     print()
     print("=== after login ===")
-    for path in GATED:
+    for label, path in gated.items():
         status, body = get(opener, f"{base}/{path}")
-        print(f"  {path:<34} -> HTTP {status}")
+        print(f"  {label:<34} -> HTTP {status}")
         if status == 200:
             print(f"      {body[:600]}")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    with masked_console():
+        raise SystemExit(main())

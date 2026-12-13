@@ -6,7 +6,7 @@ before it is sent; anything else raises before a byte leaves the socket. These
 are real blinds in an occupied home, so "we intended not to move anything" is
 not good enough -- movement must be structurally impossible.
 
-What this answers (see docs/ai/planning/backlog.md):
+What this answers (see docs/planning/backlog.md):
   PROTO-02  what `sdn.status.info` reports for an Irismo node
   PROTO-03  whether `params` is a list of single-key dicts or a bare dict
   PROTO-04  the group addressing scheme
@@ -34,6 +34,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from node_ids import masked_console, real_ids
 
 # --------------------------------------------------------------------------
 # Safety gate. Read-only methods only -- no move/set/preset methods, ever.
@@ -369,7 +373,10 @@ async def main() -> int:
     parser.add_argument("--limit", type=int, help="probe only the first N nodes")
     parser.add_argument(
         "--nodes",
-        help="comma-separated node IDs to probe instead of the full bus (e.g. FA0008,FA000A)",
+        help=(
+            "comma-separated node IDs to probe instead of the full bus (e.g. FA0008,FA000A): "
+            "this repo's made-up IDs, which local/node-ids.json turns into the bus's real ones"
+        ),
     )
     parser.add_argument(
         "--repeat",
@@ -379,6 +386,9 @@ async def main() -> int:
     )
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
+
+    # Before anything reaches the gateway: --nodes names made-up IDs (node_ids.py).
+    wanted = real_ids(n.strip() for n in args.nodes.split(",") if n.strip()) if args.nodes else {}
 
     secrets = load_secrets()
     host = args.host or secrets.get("host")
@@ -413,12 +423,11 @@ async def main() -> int:
         shape = await probe.detect_params_shape(nodes[0])
         print(f"  -> params wire shape: {shape}")
 
-        if args.nodes:
-            wanted = [n.strip() for n in args.nodes.split(",") if n.strip()]
-            missing = [n for n in wanted if n not in nodes]
+        if wanted:
+            missing = [made_up for made_up, real in wanted.items() if real not in nodes]
             if missing:
                 print(f"  !! not present on the bus: {', '.join(missing)}", file=sys.stderr)
-            targets = [n for n in wanted if n in nodes]
+            targets = [real for real in wanted.values() if real in nodes]
         elif args.limit:
             targets = nodes[: args.limit]
         else:
@@ -497,4 +506,5 @@ def _write_outputs(
 
 
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(main()))
+    with masked_console():
+        raise SystemExit(asyncio.run(main()))

@@ -16,9 +16,11 @@ Two questions, one experiment:
 
 Safety, in order:
 
-* The target is hardcoded to ONE node and checked before every send.
+* The target is hardcoded to ONE node, and the ID each command carries is checked
+  against that node's real ID before every send.
 * Only three methods are permitted, checked before every send.
 * The sequence restores the blind to the state it started in.
+* What it prints goes through node_ids.mask(): the screen shows made-up IDs only.
 
     python scripts/probe_irismo_stop.py --yes-move-a-blind
 """
@@ -29,29 +31,42 @@ import argparse
 import asyncio
 import contextlib
 import json
+import sys
 import time
 import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from node_ids import masked_console, real_ids
+
 SECRETS = Path(__file__).resolve().parent / "secrets.local.json"
 
-TARGET = "FA0029"  # RoomD Hall SH -- single-motor hallway drape
+TARGET = "FA0029"  # RoomD Hall SH -- single-motor hallway drape. Made up: see node_ids.py.
 PERMITTED = {"sdn.move.down", "sdn.move.stop", "sdn.move.up"}
 TRAVEL_BEFORE_STOP = 4.0  # owner's estimate of a safe mid-travel moment
 OBSERVE = 6.0
 
 
-def vet(method: str, target: str) -> None:
+def vet(method: str, address: str) -> None:
+    """Refuse a command unless it is a permitted method, sent to TARGET's real ID.
+
+    `address` is the ID the command is about to carry. It is checked against what the table says
+    TARGET is, looked up again here, so a Session built with any other node's ID can't send. The
+    error names TARGET, never a real ID.
+    """
     if method not in PERMITTED:
         raise RuntimeError(f"refusing {method!r}: not one of {sorted(PERMITTED)}")
-    if target != TARGET:
-        raise RuntimeError(f"refusing to command {target!r}: this script only touches {TARGET}")
+    if address != real_ids([TARGET])[TARGET]:
+        raise RuntimeError(f"refusing to command a node that isn't {TARGET}: it is the only one")
 
 
 class Session:
-    def __init__(self, host: str, port: int, user: str, password: str) -> None:
+    def __init__(self, host: str, port: int, user: str, password: str, address: str) -> None:
         self.host, self.port, self.user, self.password = host, port, user, password
+        # TARGET's real ID, the one the bus knows; the only node this script commands.
+        self.address = address
         self.reader: asyncio.StreamReader | None = None
         self.writer: asyncio.StreamWriter | None = None
         self.log: list[tuple[float, str, str]] = []
@@ -104,11 +119,9 @@ class Session:
         self._task = asyncio.create_task(self._listen())
 
     async def command(self, method: str, msg_id: int) -> None:
-        vet(method, TARGET)
-        payload = json.dumps(
-            {"method": method, "params": [{"targetID": TARGET}], "id": msg_id},
-            separators=(",", ":"),
-        )
+        message = {"method": method, "params": [{"targetID": self.address}], "id": msg_id}
+        vet(message["method"], message["params"][0]["targetID"])
+        payload = json.dumps(message, separators=(",", ":"))
         self.log.append((self._stamp(), "-->", payload))
         await self._send(payload)
 
@@ -121,8 +134,8 @@ class Session:
             self.writer.close()
 
 
-def http_position(host: str, web_password: str) -> str:
-    dotted = ".".join(TARGET[i : i + 2] for i in range(0, len(TARGET), 2))
+def http_position(host: str, web_password: str, address: str) -> str:
+    dotted = ".".join(address[i : i + 2] for i in range(0, len(address), 2))
     login = f"http://{host}/password.cgi?VERIFY={web_password}"
     with contextlib.suppress(Exception):
         urllib.request.urlopen(login, timeout=10).read()
@@ -134,7 +147,7 @@ def http_position(host: str, web_password: str) -> str:
                 .decode()
             )
             d = payload.get("DEVICE", {})
-            if str(d.get("NODE", "")).replace(".", "").upper() == TARGET:
+            if str(d.get("NODE", "")).replace(".", "").upper() == address:
                 return str(d.get("POSITION"))
         except Exception:
             pass
@@ -147,13 +160,14 @@ async def main() -> int:
     ap.add_argument("--yes-move-a-blind", action="store_true", required=True)
     ap.parse_args()
 
+    address = real_ids([TARGET])[TARGET]
     s = json.loads(SECRETS.read_text(encoding="utf-8"))
     host, web_pw = s["host"], s.get("web_password", "")
 
     print(f"target {TARGET} (RoomD Hall SH)   started {datetime.now(UTC):%H:%M:%SZ}")
-    print(f"HTTP position before : {http_position(host, web_pw)}\n")
+    print(f"HTTP position before : {http_position(host, web_pw, address)}\n")
 
-    sess = Session(host, s.get("port", 23), s.get("user", ""), s.get("password", ""))
+    sess = Session(host, s.get("port", 23), s.get("user", ""), s.get("password", ""), address)
     await sess.connect()
     sess.start_listening()
     try:
@@ -161,7 +175,7 @@ async def main() -> int:
         await asyncio.sleep(TRAVEL_BEFORE_STOP)
         await sess.command("sdn.move.stop", 5002)  # stop mid-travel
         await asyncio.sleep(OBSERVE)
-        mid = http_position(host, web_pw)
+        mid = http_position(host, web_pw, address)
         await asyncio.sleep(1.0)
         await sess.command("sdn.move.up", 5003)  # restore to open
         await asyncio.sleep(12.0)
@@ -192,9 +206,10 @@ async def main() -> int:
 
     print()
     print(f"HTTP position while stopped : {mid}")
-    print(f"HTTP position after restore : {http_position(host, web_pw)}")
+    print(f"HTTP position after restore : {http_position(host, web_pw, address)}")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(main()))
+    with masked_console():
+        raise SystemExit(asyncio.run(main()))

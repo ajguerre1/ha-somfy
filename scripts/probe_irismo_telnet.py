@@ -42,6 +42,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import probe_uai
+from node_ids import masked_console, real_ids
 from probe_uai import DEFAULT_PORT, SECRETS_FILE, UaiProbe
 
 _ALLOWED = re.compile(r"^(sdn\.)?(status|group)\.[a-z]+$")
@@ -95,6 +96,8 @@ async def ask(probe: UaiProbe, method: str, params: dict) -> str:
 
 
 async def main() -> int:
+    # The made-up IDs above are this repo's; the bus answers to the real ones (node_ids.py).
+    address = real_ids([*IRISMO, SONESSE])
     secrets = json.loads(SECRETS_FILE.read_text(encoding="utf-8"))
     host = secrets["host"]
 
@@ -116,14 +119,15 @@ async def main() -> int:
         for node in IRISMO:
             answers = []
             for _ in range(8):
-                answers.append(await ask(probe, "sdn.status.position", {"targetID": node}))
+                answers.append(await ask(probe, "sdn.status.position", {"targetID": address[node]}))
                 await asyncio.sleep(0.5)
             uniq = sorted(set(answers))
             print(f"  {node}: {len(uniq)} distinct over 8 reads -> {uniq}")
 
         print()
         print("=== control: the same call on a Sonesse ===")
-        print(f"  {SONESSE}: {await ask(probe, 'sdn.status.position', {'targetID': SONESSE})}")
+        sonesse = {"targetID": address[SONESSE]}
+        print(f"  {SONESSE}: {await ask(probe, 'sdn.status.position', sonesse)}")
 
         print()
         print("=== B. position addressed by groupID ===")
@@ -133,34 +137,35 @@ async def main() -> int:
         print()
         print("=== C. full sdn.status.info payload for an Irismo (all keys) ===")
         for node in IRISMO[:2]:
-            first = await ask(probe, "sdn.status.info", {"targetID": node})
-            second = await ask(probe, "sdn.status.info", {"targetID": node})
+            first = await ask(probe, "sdn.status.info", {"targetID": address[node]})
+            second = await ask(probe, "sdn.status.info", {"targetID": address[node]})
             print(f"  {node} 1st: {first}")
             print(f"  {node} 2nd: {second}")
         print(
-            f"  {SONESSE} (Sonesse, for comparison): "
-            f"{await ask(probe, 'sdn.status.info', {'targetID': SONESSE})}"
+            f"  {SONESSE} (Sonesse, for comparison): {await ask(probe, 'sdn.status.info', sonesse)}"
         )
 
         print()
         print("=== D. HTTP read first, then telnet position ===")
         node = IRISMO[0]
-        print(f"  HTTP says {node} = {http_position(host, node, secrets.get('web_password', ''))}")
+        web = http_position(host, address[node], secrets.get("web_password", ""))
+        print(f"  HTTP says {node} = {web}")
         for attempt in (1, 2, 3):
             print(
                 f"  telnet attempt {attempt}: "
-                f"{await ask(probe, 'sdn.status.position', {'targetID': node})}"
+                f"{await ask(probe, 'sdn.status.position', {'targetID': address[node]})}"
             )
             await asyncio.sleep(0.4)
 
         print()
         print("=== E. other status-namespace reads ===")
         for method in EXTRA_METHODS:
-            print(f"  {method:<26} {await ask(probe, method, {'targetID': IRISMO[0]})}")
+            print(f"  {method:<26} {await ask(probe, method, {'targetID': address[IRISMO[0]]})}")
     finally:
         await probe.close()
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(main()))
+    with masked_console():
+        raise SystemExit(asyncio.run(main()))

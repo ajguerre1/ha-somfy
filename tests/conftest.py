@@ -25,6 +25,14 @@ FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures"
 
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+# For scripts/node_ids.py and scripts/sanitize_capture.py, which find and swap the real node IDs.
+sys.path.append(str(REPO_ROOT / "scripts"))
+
+import node_ids
+import sanitize_capture
+
+#: A real capture, kept in the gitignored local/ of this checkout or the main one.
+LOCAL_INVENTORY = Path("local") / "bus_inventory.json"
 
 try:
     import homeassistant  # noqa: F401
@@ -65,7 +73,24 @@ def wire_samples() -> dict:
     return json.loads((FIXTURE_DIR / "wire_samples.json").read_text(encoding="utf-8"))
 
 
-@pytest.fixture(scope="session")
-def bus_inventory() -> dict:
-    """Full 49-node inventory captured from the live bus, with made-up node IDs."""
-    return json.loads((FIXTURE_DIR / "bus_inventory.json").read_text(encoding="utf-8"))
+def _inventories() -> list:
+    committed = pytest.param(FIXTURE_DIR / "bus_inventory.json", id="committed")
+    local = node_ids.find_local_file(LOCAL_INVENTORY)
+    return [committed] if local is None else [committed, pytest.param(local, id="local")]
+
+
+@pytest.fixture(scope="session", params=_inventories())
+def bus_inventory(request: pytest.FixtureRequest) -> dict:
+    """Full 49-node inventory captured from the live bus, with made-up node IDs.
+
+    The committed one always; a fresh capture in local/bus_inventory.json as well, when there is
+    one. Its real IDs become made-up ones in memory, through local/node-ids.json, so the tests and
+    their failure messages only ever show made-up IDs.
+    """
+    text = request.param.read_text(encoding="utf-8")
+    if request.param.parent != FIXTURE_DIR:
+        table = node_ids.find_local_file(node_ids.TABLE)
+        if table is None:
+            pytest.skip("local/bus_inventory.json needs local/node-ids.json for its node IDs")
+        text, _, _ = sanitize_capture.sanitize(text, node_ids.load_table(table))
+    return json.loads(text)
