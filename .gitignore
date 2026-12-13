@@ -4,7 +4,9 @@
 # Machine-local agent tooling: config and slash-command definitions, not part of the project.
 # .claude/skills/ IS tracked: the somfy-sdn skill is this project's own findings.
 .ai-*.json
-.claude/commands/
+# The review command is tracked: claude-code-review.yml runs it from main.
+/.claude/commands/*
+!/.claude/commands/claude-review.md
 
 # Probe output / captured protocol transcripts may contain gateway credentials.
 # Sanitised fixtures live in tests/fixtures/ and ARE committed; raw captures are not.
