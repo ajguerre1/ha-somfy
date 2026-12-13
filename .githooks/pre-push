@@ -9,7 +9,10 @@
 #    commit's message and added lines, `git log -p --text` over remote..local (for a new branch,
 #    local --not --remotes; a delete is skipped). A hit names the commits' SHAs, never the term.
 # 2. What is checked out: tests/test_no_site_data.py (every file git tracks, or is about to) and
-#    tests/test_made_up_node_ids.py (every 6-hex token is a made-up ID, a placeholder or a group).
+#    tests/test_made_up_node_ids.py (every 6-hex token is a made-up ID, a placeholder or a group),
+#    each in a process of its own. -P and --import-mode=importlib keep the checkout's root and the
+#    test folders off the front of sys.path, and -c pins pytest's config to pyproject.toml, so a
+#    routine file can't load itself into a guard's process.
 #
 # With neither file the site-data check is off: the hook says so, runs the made-up ID test when it
 # can, and lets the push go ahead. A fresh clone and CI have no list; CI runs the made-up ID test.
@@ -29,14 +32,14 @@ has_list() {
 
 PY=
 for candidate in .venv/Scripts/python.exe .venv/bin/python python3 python py; do
-    if "$candidate" -c "import pytest" >/dev/null 2>&1; then
+    if "$candidate" -P -c "import pytest" >/dev/null 2>&1; then
         PY=$candidate
         break
     fi
 done
 
 run_tests() {
-    "$PY" -m pytest "$@" -q -rs --no-header --tb=short -p no:cacheprovider </dev/null
+    "$PY" -P -m pytest -c pyproject.toml --import-mode=importlib -p no:cacheprovider "$@" -q -rs --no-header --tb=short </dev/null
 }
 
 if ! has_list "$ROOT" && ! has_list "$MAIN"; then
@@ -67,11 +70,13 @@ if ! "$PY" scripts/site_data.py pre-push; then
     exit 1
 fi
 
-echo "pre-push: what is checked out (tests/test_no_site_data.py, tests/test_made_up_node_ids.py)"
-if ! run_tests tests/test_no_site_data.py tests/test_made_up_node_ids.py; then
-    echo "" >&2
-    echo "pre-push: push refused. A file above holds site data, or the check itself failed." >&2
-    echo "pre-push: take the site data out (scripts/sanitize_capture.py swaps node IDs), then push again." >&2
-    exit 1
-fi
+for guard in tests/test_no_site_data.py tests/test_made_up_node_ids.py; do
+    echo "pre-push: what is checked out ($guard)"
+    if ! run_tests "$guard"; then
+        echo "" >&2
+        echo "pre-push: push refused. A file above holds site data, or the check itself failed." >&2
+        echo "pre-push: take the site data out (scripts/sanitize_capture.py swaps node IDs), then push again." >&2
+        exit 1
+    fi
+done
 echo "pre-push: ok"
