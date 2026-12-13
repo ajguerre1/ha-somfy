@@ -23,8 +23,10 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures"
 
+# Appended, not put first: the standard library and installed packages must win over any file at
+# the root, or a new one there could load itself into a guard's process.
 if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+    sys.path.append(str(REPO_ROOT))
 # For scripts/node_ids.py and scripts/sanitize_capture.py, which find and swap the real node IDs.
 sys.path.append(str(REPO_ROOT / "scripts"))
 
