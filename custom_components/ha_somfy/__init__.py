@@ -19,6 +19,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from .const import (
     CONF_POLL_INTERVAL,
@@ -140,65 +141,80 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     except UaiError as err:
         raise ConfigEntryNotReady(f"Cannot reach gateway at {host}: {err}") from err
 
-    poll_interval = entry.options.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL)
-    # The web password may be set at install time or added later from the
-    # options flow, so an existing entry can gain the feature without being
-    # removed and re-added.
-    web_password = entry.options.get(CONF_WEB_PASSWORD) or entry.data.get(CONF_WEB_PASSWORD)
-    web = SomfyWebClient(hass, host, web_password)
-    coordinator = SomfyCoordinator(hass, entry, client, poll_interval, web=web)
-
+    # From here on the link is open. Whatever ends the setup early takes it with it: a
+    # step that fails, an error nobody expected, or a cancellation. Home Assistant runs
+    # the entry's on-unload callbacks after a setup that didn't succeed, but none of them
+    # closes the client, and it doesn't call async_unload_entry for an entry that never
+    # loaded. Left open, the link goes on receiving every reply the gateway sends, the
+    # next attempt's included (#16). The disconnect closes the link before its first
+    # await, so a second cancellation while it waits still leaves it closed, and then
+    # propagates in place of the original.
     try:
-        group_names = await async_fetch_group_names(hass, host)
-        await client.async_ping_all()
-        # Names come from telnet alone. Reading all 49 labels over HTTP made
-        # setup the slowest integration on the system -- Home Assistant warned
-        # four times that it was still waiting, and entities took ~5 minutes to
-        # appear -- because that endpoint serves one node per request from a
-        # slow embedded server, with retries. It bought nothing: the double
-        # telnet read already names all 49 nodes correctly, and did so
-        # throughout the period when this HTTP path was silently failing.
-        await coordinator.async_discover(group_names)
-    except UaiError as err:
+        poll_interval = entry.options.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL)
+        # The web password may be set at install time or added later from the
+        # options flow, so an existing entry can gain the feature without being
+        # removed and re-added.
+        web_password = entry.options.get(CONF_WEB_PASSWORD) or entry.data.get(CONF_WEB_PASSWORD)
+        web = SomfyWebClient(hass, host, web_password)
+        coordinator = SomfyCoordinator(hass, entry, client, poll_interval, web=web)
+
+        try:
+            group_names = await async_fetch_group_names(hass, host)
+            await client.async_ping_all()
+            # Names come from telnet alone. Reading all 49 labels over HTTP made
+            # setup the slowest integration on the system -- Home Assistant warned
+            # four times that it was still waiting, and entities took ~5 minutes to
+            # appear -- because that endpoint serves one node per request from a
+            # slow embedded server, with retries. It bought nothing: the double
+            # telnet read already names all 49 nodes correctly, and did so
+            # throughout the period when this HTTP path was silently failing.
+            await coordinator.async_discover(group_names)
+        except UaiError as err:
+            raise ConfigEntryNotReady(f"Discovery failed: {err}") from err
+        except UpdateFailed as err:
+            # async_discover reports the client's UaiError this way, already worded
+            # "discovery failed". It's the same failure, so the setup retries for it too.
+            raise ConfigEntryNotReady(str(err)) from err
+
+        if not coordinator.nodes:
+            raise ConfigEntryNotReady("Gateway returned no motors")
+
+        _LOGGER.info(
+            "Discovered %d motor(s) and %d group(s) on %s",
+            len(coordinator.nodes),
+            len(coordinator.groups),
+            host,
+        )
+
+        await coordinator.async_config_entry_first_refresh()
+
+        # Register the gateway explicitly, before any entity is added.
+        #
+        # Each motor and group device points here via `via_device_id`. If the gateway is
+        # only created implicitly by the group entities' device_info, the motors are
+        # added first and reference a parent that does not exist yet -- which Home
+        # Assistant currently warns about and will eventually reject.
+        gateway_info = await async_fetch_gateway_info(hass, host)
+        gateway_device = dr.async_get(hass).async_get_or_create(
+            config_entry_id=entry.entry_id,
+            identifiers={(DOMAIN, entry.entry_id)},
+            name="Somfy UAI+",
+            manufacturer=MANUFACTURER,
+            model=GATEWAY_MODEL,
+            sw_version=gateway_info.get("VERSION_FW"),
+            serial_number=gateway_info.get("SERIAL_NO"),
+            configuration_url=f"http://{host}/",
+        )
+        # Entities read this when building device_info, so it must be set before
+        # the platforms are forwarded below.
+        coordinator.gateway_device_id = gateway_device.id
+
+        hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    except BaseException:
         await client.async_disconnect()
-        raise ConfigEntryNotReady(f"Discovery failed: {err}") from err
+        raise
 
-    if not coordinator.nodes:
-        await client.async_disconnect()
-        raise ConfigEntryNotReady("Gateway returned no motors")
-
-    _LOGGER.info(
-        "Discovered %d motor(s) and %d group(s) on %s",
-        len(coordinator.nodes),
-        len(coordinator.groups),
-        host,
-    )
-
-    await coordinator.async_config_entry_first_refresh()
-
-    # Register the gateway explicitly, before any entity is added.
-    #
-    # Each motor and group device points here via `via_device_id`. If the gateway is
-    # only created implicitly by the group entities' device_info, the motors are
-    # added first and reference a parent that does not exist yet -- which Home
-    # Assistant currently warns about and will eventually reject.
-    gateway_info = await async_fetch_gateway_info(hass, host)
-    gateway_device = dr.async_get(hass).async_get_or_create(
-        config_entry_id=entry.entry_id,
-        identifiers={(DOMAIN, entry.entry_id)},
-        name="Somfy UAI+",
-        manufacturer=MANUFACTURER,
-        model=GATEWAY_MODEL,
-        sw_version=gateway_info.get("VERSION_FW"),
-        serial_number=gateway_info.get("SERIAL_NO"),
-        configuration_url=f"http://{host}/",
-    )
-    # Entities read this when building device_info, so it must be set before
-    # the platforms are forwarded below.
-    coordinator.gateway_device_id = gateway_device.id
-
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
     return True
 
