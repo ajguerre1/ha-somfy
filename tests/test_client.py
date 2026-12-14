@@ -407,6 +407,141 @@ async def test_reconnects_after_the_gateway_drops_the_link(gateway: FakeGateway)
 
 
 # ---------------------------------------------------------------------------
+# Disconnecting when the caller is cancelled
+#
+# Home Assistant cancels an unload or a shutdown step that takes too long. A
+# disconnect cancelled part-way must still close the link and drop its
+# references, and must then end cancelled itself: one that swallows the
+# cancellation lets its caller carry on as if nothing had happened.
+# ---------------------------------------------------------------------------
+
+#: How long the slow stand-ins below take to finish.
+WIND_DOWN = 0.2
+
+
+class SlowToStopReader:
+    """A stream reader whose `readline` takes a moment to give up once cancelled.
+
+    The real one gives up on the next turn of the event loop, which leaves a
+    disconnect almost no time in which to be cancelled while it waits for the
+    reader task to stop.
+    """
+
+    def __init__(self, reader: asyncio.StreamReader) -> None:
+        self._reader = reader
+        self.giving_up = asyncio.Event()
+
+    async def readline(self) -> bytes:
+        try:
+            return await self._reader.readline()
+        except asyncio.CancelledError:
+            self.giving_up.set()
+            await asyncio.sleep(WIND_DOWN)
+            raise
+
+
+class SlowToStopClient(UaiClient):
+    """The real client, with its real reader loop reading through a SlowToStopReader."""
+
+    async def _read_loop(self) -> None:
+        self._reader = self.slow_reader = SlowToStopReader(self._reader)
+        await super()._read_loop()
+
+
+class SlowToCloseWriter:
+    """A stream writer whose `wait_closed` takes a moment."""
+
+    def __init__(self, writer: asyncio.StreamWriter) -> None:
+        self._writer = writer
+        self.closing = asyncio.Event()
+
+    def write(self, data: bytes) -> None:
+        self._writer.write(data)
+
+    async def drain(self) -> None:
+        await self._writer.drain()
+
+    def close(self) -> None:
+        self._writer.close()
+
+    def is_closing(self) -> bool:
+        return self._writer.is_closing()
+
+    async def wait_closed(self) -> None:
+        self.closing.set()
+        await asyncio.sleep(WIND_DOWN)
+        await self._writer.wait_closed()
+
+
+def _assert_torn_down(
+    c: UaiClient, writer: asyncio.StreamWriter | SlowToCloseWriter, reader_task: asyncio.Task
+) -> None:
+    assert writer.is_closing(), "the telnet link to the gateway was left open"
+    assert reader_task.done(), "the reader task was left running"
+    assert c._reader_task is None
+    assert c._reader is None
+    assert c._writer is None
+    assert c.connected is False
+
+
+async def test_a_cancelled_disconnect_ends_cancelled_and_still_cleans_up(
+    gateway: FakeGateway,
+) -> None:
+    c = SlowToStopClient("127.0.0.1", gateway.port, USER, PASSWORD)
+    await c.async_connect()
+    assert await c.async_ping_all() == [SONESSE_50, SONESSE_30, IRISMO]
+    writer, reader_task = c._writer, c._reader_task
+
+    stopping = asyncio.create_task(c.async_disconnect())
+    # The reader has been cancelled and is still finishing, so the disconnect
+    # is waiting for it: cancel the disconnect there.
+    await asyncio.wait_for(c.slow_reader.giving_up.wait(), timeout=5)
+    stopping.cancel()
+    await asyncio.wait([stopping], timeout=5)
+
+    assert stopping.done()
+    assert stopping.cancelled(), "the disconnect swallowed its caller's cancellation"
+    _assert_torn_down(c, writer, reader_task)
+
+
+async def test_a_plain_disconnect_still_completes(gateway: FakeGateway) -> None:
+    c = SlowToStopClient("127.0.0.1", gateway.port, USER, PASSWORD)
+    await c.async_connect()
+    assert await c.async_ping_all() == [SONESSE_50, SONESSE_30, IRISMO]
+    writer, reader_task = c._writer, c._reader_task
+
+    stopping = asyncio.create_task(c.async_disconnect())
+    await asyncio.wait([stopping], timeout=5)
+
+    # The reader really did take its time, and its own CancelledError stayed
+    # with it: the disconnect returned normally.
+    assert c.slow_reader.giving_up.is_set()
+    assert stopping.done()
+    assert not stopping.cancelled()
+    assert stopping.exception() is None
+    _assert_torn_down(c, writer, reader_task)
+
+
+async def test_a_disconnect_cancelled_while_the_link_closes_still_cleans_up(
+    gateway: FakeGateway,
+) -> None:
+    c = UaiClient("127.0.0.1", gateway.port, USER, PASSWORD)
+    await c.async_connect()
+    assert await c.async_ping_all() == [SONESSE_50, SONESSE_30, IRISMO]
+    c._writer = writer = SlowToCloseWriter(c._writer)
+    reader_task = c._reader_task
+
+    stopping = asyncio.create_task(c.async_disconnect())
+    await asyncio.wait_for(writer.closing.wait(), timeout=5)
+    stopping.cancel()
+    await asyncio.wait([stopping], timeout=5)
+
+    assert stopping.done()
+    assert stopping.cancelled()
+    _assert_torn_down(c, writer, reader_task)
+
+
+# ---------------------------------------------------------------------------
 # Request-id collision across telnet sessions (IRIS-09)
 # ---------------------------------------------------------------------------
 
