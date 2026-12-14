@@ -74,6 +74,28 @@ class UaiTimeoutError(UaiError):
     """The gateway did not answer in time."""
 
 
+async def _stop_task(task: asyncio.Task[None]) -> None:
+    """Cancel a background task and wait for it to end.
+
+    Only the task's own CancelledError is dropped. If the task running this is
+    itself cancelled while it waits, that cancellation is re-raised, so its
+    caller stops instead of carrying on as if it had never been cancelled.
+    `cancelling()` tells the two apart: it counts the cancellations requested
+    of the current task and not yet withdrawn.
+
+    Awaiting a task hands a cancellation of the waiter on to that task, so the
+    caller's cancellation arrives here as the task's CancelledError. That works
+    only if the task lets its CancelledError out instead of returning normally.
+    """
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        current = asyncio.current_task()
+        if current is not None and current.cancelling() > 0:
+            raise
+
+
 class UaiClient:
     """Talks to one UAI+ gateway."""
 
@@ -186,7 +208,11 @@ class UaiClient:
                 future = self._pending.pop(response.id, None)
                 if future is not None and not future.done():
                     future.set_result(response)
-        except (ConnectionError, OSError, asyncio.CancelledError):
+        except (ConnectionError, OSError):
+            # A dropped link ends the loop; the requests still waiting fail below.
+            # CancelledError is not caught: _teardown cancels this task and has to
+            # see it end cancelled, because a cancellation of _teardown's own
+            # caller reaches it the same way. See _stop_task.
             pass
         finally:
             self._fail_pending(UaiConnectionError("connection closed by gateway"))
@@ -198,17 +224,29 @@ class UaiClient:
         self._pending.clear()
 
     async def _teardown(self) -> None:
-        if self._reader_task is not None:
-            self._reader_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self._reader_task
-            self._reader_task = None
-        if self._writer is not None:
-            self._writer.close()
-            with contextlib.suppress(Exception):
-                await self._writer.wait_closed()
+        """Close the link, fail what is waiting, then wait for the reader and the socket.
+
+        Everything that must happen is done before the first await, so it is
+        done even when the caller is cancelled while this waits; Home Assistant
+        cancels an unload or a shutdown step that runs too long. That
+        cancellation then propagates to the caller.
+        """
+        reader_task, writer = self._reader_task, self._writer
+        self._reader_task = None
         self._reader = self._writer = None
+        if writer is not None:
+            writer.close()
         self._fail_pending(UaiConnectionError("disconnected"))
+
+        if reader_task is not None:
+            await _stop_task(reader_task)
+        if writer is not None:
+            # Deliberately broad: when the link ended in an error, such as the
+            # gateway resetting it, waiting for it to close raises that error,
+            # and a teardown must not fail for it. CancelledError is not an
+            # Exception, so a cancelled caller still gets its cancellation.
+            with contextlib.suppress(Exception):
+                await writer.wait_closed()
 
     async def async_disconnect(self) -> None:
         await self._teardown()
