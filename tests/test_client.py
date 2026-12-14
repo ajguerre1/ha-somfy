@@ -71,6 +71,10 @@ class FakeGateway:
         self.responder = responder or self.default_responder
         self.requests: list[dict] = []
         self.connections = 0
+        #: How many logins, from the next one on, to hold at the password prompt.
+        self.hold_logins = 0
+        #: Set once a login is being held.
+        self.login_held = asyncio.Event()
         self._server: asyncio.Server | None = None
 
     @property
@@ -124,6 +128,14 @@ class FakeGateway:
             writer.write(b"Password:")
             await writer.drain()
             await reader.readline()
+
+            if self.hold_logins > 0:
+                # Take the password and say nothing more, as a gateway slow to check it would,
+                # until the client hangs up.
+                self.hold_logins -= 1
+                self.login_held.set()
+                await reader.read()
+                return
 
             if not self.accept_auth:
                 writer.close()
@@ -539,6 +551,114 @@ async def test_a_disconnect_cancelled_while_the_link_closes_still_cleans_up(
     assert stopping.done()
     assert stopping.cancelled()
     _assert_torn_down(c, writer, reader_task)
+
+
+# ---------------------------------------------------------------------------
+# A login that doesn't finish (#11)
+#
+# The client stores the link before it logs in. Whatever ends the login early, the gateway
+# turning it down, an unexpected error or the caller's cancellation, has to take that link with
+# it. Left stored, it makes the client look connected with nothing reading the link, so later
+# requests wait for replies that never come instead of reconnecting.
+# ---------------------------------------------------------------------------
+
+
+class LoginWatchingClient(UaiClient):
+    """The real client, holding on to the link its last login ran on.
+
+    With `slow_close` set, that link takes a moment to finish closing.
+    """
+
+    slow_close = False
+
+    async def _authenticate(self) -> None:
+        if self.slow_close:
+            self._writer = SlowToCloseWriter(self._writer)
+        self.login_writer = self._writer
+        await super()._authenticate()
+
+
+def _assert_login_torn_down(c: LoginWatchingClient) -> None:
+    assert c.login_writer.is_closing(), "the telnet link of the unfinished login was left open"
+    assert c._reader is None
+    assert c._writer is None
+    assert c._reader_task is None
+    assert c.connected is False
+
+
+async def test_a_login_cancelled_part_way_ends_cancelled_and_leaves_nothing_behind(
+    gateway: FakeGateway,
+) -> None:
+    gateway.hold_logins = 1
+    c = LoginWatchingClient("127.0.0.1", gateway.port, USER, PASSWORD, timeout=5.0)
+    try:
+        connecting = asyncio.create_task(c.async_connect())
+        await asyncio.wait_for(gateway.login_held.wait(), timeout=5)
+        connecting.cancel()
+        await asyncio.wait([connecting], timeout=5)
+
+        assert connecting.done()
+        assert connecting.cancelled(), "the login swallowed its caller's cancellation"
+        _assert_login_torn_down(c)
+
+        # The next request opens a new link, logs in on it and gets its answer.
+        assert await c.async_get_info(SONESSE_50) == ("RoomE Bed B/O", "Sonesse 50DC")
+        assert gateway.connections == 2
+        assert c.connected is True
+    finally:
+        await c.async_disconnect()
+
+
+async def test_a_login_cancelled_again_while_its_link_closes_still_leaves_nothing_behind(
+    gateway: FakeGateway,
+) -> None:
+    gateway.hold_logins = 1
+    c = LoginWatchingClient("127.0.0.1", gateway.port, USER, PASSWORD, timeout=5.0)
+    c.slow_close = True
+    try:
+        connecting = asyncio.create_task(c.async_connect())
+        await asyncio.wait_for(gateway.login_held.wait(), timeout=5)
+        connecting.cancel()
+        # The teardown has closed the link and waits for it to finish closing: cancel the
+        # login again there.
+        closing = asyncio.create_task(c.login_writer.closing.wait())
+        await asyncio.wait([connecting, closing], timeout=5, return_when=asyncio.FIRST_COMPLETED)
+        closing.cancel()
+        assert c.login_writer.closing.is_set(), "the cancelled login did not close its link"
+        assert not connecting.done()
+        connecting.cancel()
+        await asyncio.wait([connecting], timeout=5)
+
+        assert connecting.done()
+        assert connecting.cancelled()
+        _assert_login_torn_down(c)
+    finally:
+        await c.async_disconnect()
+
+
+async def test_a_rejected_login_still_leaves_nothing_behind(gateway: FakeGateway) -> None:
+    gateway.accept_auth = False
+    c = LoginWatchingClient("127.0.0.1", gateway.port, USER, "wrong")
+    try:
+        with pytest.raises(UaiAuthError):
+            await c.async_connect()
+        _assert_login_torn_down(c)
+    finally:
+        await c.async_disconnect()
+
+
+async def test_any_other_error_in_the_login_leaves_nothing_behind_and_is_raised_as_it_was(
+    gateway: FakeGateway,
+) -> None:
+    # The login sends the password as ASCII, so one that isn't fails part-way, and not with a
+    # UaiError.
+    c = LoginWatchingClient("127.0.0.1", gateway.port, USER, "pässword")
+    try:
+        with pytest.raises(UnicodeEncodeError):
+            await c.async_connect()
+        _assert_login_torn_down(c)
+    finally:
+        await c.async_disconnect()
 
 
 # ---------------------------------------------------------------------------
