@@ -227,7 +227,20 @@ class UaiClient:
         assert self._reader is not None
         try:
             while True:
-                line = await self._reader.readline()
+                try:
+                    line = await self._reader.readline()
+                except ValueError:
+                    # readline raises this, in place of asyncio's LimitOverrunError, for a line
+                    # longer than the stream's limit, 64 KiB. The gateway's longest reply is
+                    # about half a kilobyte, so a line that long means the stream has lost its
+                    # framing: it ends the link like a dropped one (#21). Let out, it would end
+                    # this task with the error, and the next teardown, which awaits this task,
+                    # would raise it to a request or an unload instead.
+                    _LOGGER.warning(
+                        "%s sent a line longer than the reader's limit; dropping the link",
+                        self.host,
+                    )
+                    break
                 if not line:
                     break
                 response = parse_response(line.decode("ascii", errors="replace"))
