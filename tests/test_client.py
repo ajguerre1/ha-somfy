@@ -105,6 +105,12 @@ class FakeGateway:
         for writer in self._writers:
             writer.close()
 
+    def broadcast(self, data: bytes) -> None:
+        """Send something unasked on every open connection, as the gateway sends other sessions'
+        replies."""
+        for writer in self._writers:
+            writer.write(data)
+
     @staticmethod
     def default_responder(method: str, params: dict, msg_id: int) -> str | None:
         target = params.get("targetID")
@@ -878,6 +884,100 @@ async def test_a_request_cancelled_before_it_went_out_logs_no_error_at_the_next_
     del queued
     gc.collect()
     assert "never retrieved" not in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# A line over the reader's limit (#21)
+#
+# `StreamReader.readline()` raises ValueError for a line longer than the stream's limit, 64 KiB by
+# default, which the client keeps. Nothing this gateway sends comes close: its longest reply, a
+# ping of 49 nodes, is about half a kilobyte. A line that long means the stream has lost its
+# framing, so it ends the link like any other read failure: a request waiting on it retries once
+# on a new link, as after a hang-up, and fails with UaiConnectionError if that fails too; the next
+# request reconnects. It must not leave the reader's ValueError for a request or a disconnect to
+# raise, which is what the teardown that awaits the reader did with it.
+# ---------------------------------------------------------------------------
+
+#: One byte past asyncio's default stream limit, which `asyncio.open_connection` gives the client.
+OVER_THE_LIMIT = 2**16 + 1
+
+
+def _a_line_over_the_limit(msg_id: int | None = None) -> str:
+    """A reply to `msg_id`, or chatter with no id, whose line runs past the reader's limit."""
+    return json.dumps({"result": "x" * OVER_THE_LIMIT, "id": msg_id})
+
+
+async def _until_the_reader_ends(c: UaiClient) -> None:
+    reader_task = c._reader_task
+    assert reader_task is not None
+    await asyncio.wait([reader_task], timeout=5)
+    assert reader_task.done(), "the client's reader went on reading"
+
+
+async def test_a_line_over_the_limit_ends_the_link_and_the_next_request_reconnects(
+    gateway: FakeGateway, caplog: pytest.LogCaptureFixture
+) -> None:
+    c = UaiClient("127.0.0.1", gateway.port, USER, PASSWORD, timeout=LINK_TIMEOUT)
+    await c.async_connect()
+    try:
+        gateway.broadcast(_a_line_over_the_limit().encode("ascii") + b"\r\n")
+        await _until_the_reader_ends(c)
+        assert c.connected is False, "a link whose reader has stopped still looks connected"
+
+        assert await c.async_get_info(SONESSE_50) == INFO_50
+        assert gateway.connections == 2
+        assert c.connected is True
+        assert "longer than" in caplog.text, "the dropped link left no trace in the log"
+    finally:
+        await c.async_disconnect()
+
+
+async def test_a_request_whose_reply_runs_over_the_limit_reconnects_once_and_gets_its_answer(
+    gateway: FakeGateway,
+) -> None:
+    replies = 0
+
+    def first_reply_too_long(method: str, params: dict, msg_id: int) -> str | None:
+        nonlocal replies
+        replies += 1
+        if replies == 1:
+            return _a_line_over_the_limit(msg_id)
+        return FakeGateway.default_responder(method, params, msg_id)
+
+    gateway.responder = first_reply_too_long
+    c = UaiClient("127.0.0.1", gateway.port, USER, PASSWORD, timeout=LINK_TIMEOUT)
+    await c.async_connect()
+    try:
+        assert await c.async_get_info(SONESSE_50) == INFO_50
+        assert gateway.connections == 2
+    finally:
+        await c.async_disconnect()
+
+
+async def test_a_request_whose_replies_keep_running_over_the_limit_fails_as_a_dropped_link(
+    gateway: FakeGateway,
+) -> None:
+    gateway.responder = lambda method, params, msg_id: _a_line_over_the_limit(msg_id)
+    c = UaiClient("127.0.0.1", gateway.port, USER, PASSWORD, timeout=LINK_TIMEOUT)
+    await c.async_connect()
+    try:
+        with pytest.raises(UaiConnectionError):
+            await c.async_get_info(SONESSE_50)
+        assert c._pending == {}
+    finally:
+        await c.async_disconnect()
+
+
+async def test_a_disconnect_after_a_line_over_the_limit_completes(gateway: FakeGateway) -> None:
+    c = UaiClient("127.0.0.1", gateway.port, USER, PASSWORD, timeout=LINK_TIMEOUT)
+    await c.async_connect()
+    writer, reader_task = c._writer, c._reader_task
+    gateway.broadcast(_a_line_over_the_limit().encode("ascii") + b"\r\n")
+    await _until_the_reader_ends(c)
+
+    await c.async_disconnect()
+
+    _assert_torn_down(c, writer, reader_task)
 
 
 # ---------------------------------------------------------------------------
