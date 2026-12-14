@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import gc
 import json
 from collections.abc import AsyncIterator, Callable
 
@@ -71,10 +72,19 @@ class FakeGateway:
         self.responder = responder or self.default_responder
         self.requests: list[dict] = []
         self.connections = 0
+        #: The user name and password each login read, in order.
+        self.logins: list[tuple[str, str]] = []
         #: How many logins, from the next one on, to hold at the password prompt.
         self.hold_logins = 0
         #: Set once a login is being held.
         self.login_held = asyncio.Event()
+        #: How many connections, from the next one on, to hold before their first prompt, until
+        #: `release_prompt` is set.
+        self.hold_prompts = 0
+        #: Set once a connection is being held before its first prompt.
+        self.prompt_held = asyncio.Event()
+        self.release_prompt = asyncio.Event()
+        self._writers: set[asyncio.StreamWriter] = set()
         self._server: asyncio.Server | None = None
 
     @property
@@ -89,6 +99,11 @@ class FakeGateway:
         if self._server is not None:
             self._server.close()
             await self._server.wait_closed()
+
+    def hang_up(self) -> None:
+        """Close every open connection from the gateway's side."""
+        for writer in self._writers:
+            writer.close()
 
     @staticmethod
     def default_responder(method: str, params: dict, msg_id: int) -> str | None:
@@ -120,14 +135,22 @@ class FakeGateway:
 
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         self.connections += 1
+        self._writers.add(writer)
         try:
+            if self.hold_prompts > 0:
+                # Say nothing at first, as a gateway slow to answer a new connection would.
+                self.hold_prompts -= 1
+                self.prompt_held.set()
+                await self.release_prompt.wait()
+
             writer.write(b"User:")
             await writer.drain()
-            await reader.readline()
+            user = await reader.readline()
 
             writer.write(b"Password:")
             await writer.drain()
-            await reader.readline()
+            password = await reader.readline()
+            self.logins.append((_text(user), _text(password)))
 
             if self.hold_logins > 0:
                 # Take the password and say nothing more, as a gateway slow to check it would,
@@ -137,7 +160,8 @@ class FakeGateway:
                 await reader.read()
                 return
 
-            if not self.accept_auth:
+            if not self.accept_auth or self.logins[-1] != (USER, PASSWORD):
+                # The real gateway hangs up on bad credentials rather than saying so.
                 writer.close()
                 return
 
@@ -172,8 +196,13 @@ class FakeGateway:
         except (ConnectionResetError, BrokenPipeError, asyncio.IncompleteReadError):
             return
         finally:
+            self._writers.discard(writer)
             with contextlib.suppress(Exception):
                 writer.close()
+
+
+def _text(line: bytes) -> str:
+    return line.decode("ascii", errors="replace").strip()
 
 
 @pytest.fixture
@@ -659,6 +688,196 @@ async def test_any_other_error_in_the_login_leaves_nothing_behind_and_is_raised_
         _assert_login_torn_down(c)
     finally:
         await c.async_disconnect()
+
+
+# ---------------------------------------------------------------------------
+# A link that can't carry a request (#14)
+#
+# Two kinds of link nothing will answer on: one the gateway hung up, which asyncio keeps
+# half-open after the reader has read its EOF, and one still logging in. A request must not go
+# out on either. It reconnects at once after a hang-up, and it waits for a login another task
+# has begun instead of writing into its prompts.
+# ---------------------------------------------------------------------------
+
+#: The client's timeout in these tests. A request that waits for it has waited too long.
+LINK_TIMEOUT = 2.0
+
+INFO_50 = ("RoomE Bed B/O", "Sonesse 50DC")
+
+
+async def _until_the_hang_up_is_read(c: UaiClient) -> None:
+    """Wait until the client's reader has read the gateway's hang-up and ended."""
+    reader_task = c._reader_task
+    assert reader_task is not None
+    await asyncio.wait([reader_task], timeout=5)
+    assert reader_task.done(), "the client never read the gateway's hang-up"
+
+
+async def _end(*tasks: asyncio.Task | None) -> None:
+    """Cancel whatever a failed test left running, and wait for it to end."""
+    started = [task for task in tasks if task is not None]
+    for task in started:
+        task.cancel()
+    if started:
+        await asyncio.wait(started, timeout=5)
+    for task in started:
+        # A failed test may not have looked at how a task ended. Look, so asyncio doesn't log
+        # its exception as never retrieved.
+        if task.done() and not task.cancelled():
+            task.exception()
+
+
+async def test_a_link_the_gateway_hung_up_does_not_look_connected(gateway: FakeGateway) -> None:
+    gateway.drop_after = 1
+    c = UaiClient("127.0.0.1", gateway.port, USER, PASSWORD, timeout=LINK_TIMEOUT)
+    await c.async_connect()
+    try:
+        assert await c.async_ping_all() == [SONESSE_50, SONESSE_30, IRISMO]
+        await _until_the_hang_up_is_read(c)
+
+        assert c.connected is False, "a link the gateway hung up still looks connected"
+    finally:
+        await c.async_disconnect()
+
+
+async def test_a_request_after_the_gateway_hangs_up_reconnects_at_once(
+    gateway: FakeGateway,
+) -> None:
+    gateway.drop_after = 1
+    c = UaiClient("127.0.0.1", gateway.port, USER, PASSWORD, timeout=LINK_TIMEOUT)
+    await c.async_connect()
+    try:
+        assert await c.async_ping_all() == [SONESSE_50, SONESSE_30, IRISMO]
+        gateway.drop_after = None
+        await _until_the_hang_up_is_read(c)
+
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        assert await c.async_get_info(SONESSE_50) == INFO_50
+        assert loop.time() - started < LINK_TIMEOUT / 2, "the request waited on the dead link"
+        assert gateway.connections == 2
+    finally:
+        await c.async_disconnect()
+
+
+async def test_a_request_made_during_another_tasks_login_waits_for_it(
+    gateway: FakeGateway,
+) -> None:
+    gateway.hold_prompts = 1
+    c = UaiClient("127.0.0.1", gateway.port, USER, PASSWORD, timeout=LINK_TIMEOUT)
+    connecting = asyncio.create_task(c.async_connect())
+    requesting = None
+    try:
+        await asyncio.wait_for(gateway.prompt_held.wait(), timeout=5)
+        # The login has its link and waits for the first prompt. Another task asks for something
+        # and gets every chance to write.
+        requesting = asyncio.create_task(c.async_get_info(SONESSE_50))
+        await asyncio.sleep(0.1)
+        gateway.release_prompt.set()
+        await asyncio.wait([connecting, requesting], timeout=5)
+
+        assert gateway.logins == [(USER, PASSWORD)], "a request went into the login prompts"
+        assert connecting.result() is None
+        assert requesting.result() == INFO_50
+        assert gateway.connections == 1
+    finally:
+        await _end(connecting, requesting)
+        await c.async_disconnect()
+
+
+async def test_a_request_held_up_while_the_link_drops_stays_out_of_the_next_login(
+    gateway: FakeGateway,
+) -> None:
+    c = UaiClient("127.0.0.1", gateway.port, USER, PASSWORD, timeout=LINK_TIMEOUT)
+    await c.async_connect()
+    gateway.hold_prompts = 1
+    connecting = requesting = None
+    try:
+        async with c._write_lock:
+            # A request finds the link up, and waits for its turn to write.
+            requesting = asyncio.create_task(c.async_get_info(SONESSE_50))
+            await asyncio.sleep(0.05)
+            # Meanwhile the gateway hangs up, and a poll starts logging in on a new link.
+            gateway.hang_up()
+            await _until_the_hang_up_is_read(c)
+            connecting = asyncio.create_task(c.async_connect())
+            await asyncio.wait_for(gateway.prompt_held.wait(), timeout=LINK_TIMEOUT)
+        # The request may write now, while the login waits for its first prompt.
+        await asyncio.sleep(0.1)
+        gateway.release_prompt.set()
+        await asyncio.wait([connecting, requesting], timeout=5)
+
+        assert gateway.logins == [(USER, PASSWORD)] * 2, "a request went into the login prompts"
+        assert connecting.result() is None
+        assert requesting.result() == INFO_50
+        assert gateway.connections == 2
+    finally:
+        await _end(connecting, requesting)
+        await c.async_disconnect()
+
+
+# ---------------------------------------------------------------------------
+# A cancelled request (#15)
+#
+# A request cancelled while it waits, for its turn to write or for its reply, must leave no
+# entry in the pending table. One left there that never went out has nothing to complete it,
+# and when the next teardown fails it, nothing retrieves the error: asyncio then logs "Future
+# exception was never retrieved" at ERROR once it collects the future.
+# ---------------------------------------------------------------------------
+
+
+def _never_answer(method: str, params: dict, msg_id: int) -> None:
+    return None
+
+
+async def test_a_cancelled_request_leaves_nothing_pending(gateway: FakeGateway) -> None:
+    gateway.responder = _never_answer
+    c = UaiClient("127.0.0.1", gateway.port, USER, PASSWORD, timeout=LINK_TIMEOUT)
+    await c.async_connect()
+    answering = queued = None
+    try:
+        # One request is cancelled while it waits for its reply...
+        answering = asyncio.create_task(c.async_get_info(SONESSE_50))
+        async with asyncio.timeout(5):
+            while not gateway.requests:
+                await asyncio.sleep(0.01)
+        answering.cancel()
+        # ...and one while it waits for its turn to write.
+        async with c._write_lock:
+            queued = asyncio.create_task(c.async_get_info(SONESSE_30))
+            await asyncio.sleep(0.05)
+            queued.cancel()
+            await asyncio.wait([answering, queued], timeout=5)
+
+        assert answering.cancelled()
+        assert queued.cancelled()
+        assert c._pending == {}, "a cancelled request left its entry in the pending table"
+    finally:
+        await _end(answering, queued)
+        await c.async_disconnect()
+
+
+async def test_a_request_cancelled_before_it_went_out_logs_no_error_at_the_next_disconnect(
+    gateway: FakeGateway, caplog: pytest.LogCaptureFixture
+) -> None:
+    c = UaiClient("127.0.0.1", gateway.port, USER, PASSWORD, timeout=LINK_TIMEOUT)
+    await c.async_connect()
+    queued = None
+    try:
+        async with c._write_lock:
+            queued = asyncio.create_task(c.async_get_info(SONESSE_30))
+            await asyncio.sleep(0.05)
+            queued.cancel()
+            await asyncio.wait([queued], timeout=5)
+        assert queued.cancelled()
+    finally:
+        await _end(queued)
+        await c.async_disconnect()
+
+    # asyncio logs an exception nobody retrieved when it collects the future that holds it.
+    del queued
+    gc.collect()
+    assert "never retrieved" not in caplog.text
 
 
 # ---------------------------------------------------------------------------
