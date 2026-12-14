@@ -1,10 +1,13 @@
-"""What a setup leaves behind when it fails after connecting (#16).
+"""What a setup leaves behind when it fails after connecting (#16, #22).
 
 The gateway sends every reply to every open telnet session, so a link that a failed setup leaves
 open goes on receiving the traffic of the one the next attempt opens. Home Assistant runs an
 entry's on-unload callbacks after a setup that didn't succeed, but none of this integration's
 closes the client, and it doesn't call `async_unload_entry` for an entry that never loaded. So the
 setup closes the link itself, whatever ends it after the connect.
+
+For the same reason nothing else removes the coordinator the setup stores in `hass.data` for the
+platforms to find. So the setup removes it too when it fails, a cancellation included (#22).
 """
 
 from __future__ import annotations
@@ -132,3 +135,86 @@ async def test_a_setup_cancelled_after_the_connect_closes_the_link_and_ends_canc
 
     assert setting_up.cancelled(), "the setup swallowed its caller's cancellation"
     client.async_disconnect.assert_awaited_once()
+
+
+async def _forward_that_hangs(forwarding: asyncio.Event) -> None:
+    forwarding.set()
+    await asyncio.Event().wait()
+
+
+def _stored(hass: HomeAssistant, entry: MockConfigEntry) -> object | None:
+    return hass.data.get(DOMAIN, {}).get(entry.entry_id)
+
+
+async def test_a_setup_cancelled_while_forwarding_the_platforms_leaves_nothing_in_hass_data(
+    hass: HomeAssistant, entry: MockConfigEntry, client: AsyncMock
+) -> None:
+    forwarding = asyncio.Event()
+    stored_while_forwarding: list[object | None] = []
+
+    async def forward(*_args: object) -> None:
+        stored_while_forwarding.append(_stored(hass, entry))
+        await _forward_that_hangs(forwarding)
+
+    # The setup is called directly, so it can be cancelled; the first refresh runs only while Home
+    # Assistant is setting the entry up.
+    entry.mock_state(hass, ConfigEntryState.SETUP_IN_PROGRESS)
+    with patch.object(
+        hass.config_entries, "async_forward_entry_setups", new=AsyncMock(side_effect=forward)
+    ):
+        setting_up = asyncio.create_task(async_setup_entry(hass, entry))
+        await asyncio.wait_for(forwarding.wait(), timeout=5)
+        setting_up.cancel()
+        await asyncio.wait([setting_up], timeout=5)
+
+    assert stored_while_forwarding[0] is not None, "the platforms had no coordinator to find"
+    assert setting_up.cancelled(), "the setup swallowed its caller's cancellation"
+    client.async_disconnect.assert_awaited_once()
+    assert _stored(hass, entry) is None, "the cancelled setup left its coordinator in hass.data"
+
+
+async def test_a_setup_cancelled_again_while_it_disconnects_still_leaves_nothing_in_hass_data(
+    hass: HomeAssistant, entry: MockConfigEntry, client: AsyncMock
+) -> None:
+    forwarding = asyncio.Event()
+    disconnecting = asyncio.Event()
+
+    async def forward(*_args: object) -> None:
+        await _forward_that_hangs(forwarding)
+
+    async def disconnect_that_hangs() -> None:
+        disconnecting.set()
+        await asyncio.Event().wait()
+
+    client.async_disconnect.side_effect = disconnect_that_hangs
+    entry.mock_state(hass, ConfigEntryState.SETUP_IN_PROGRESS)
+    with patch.object(
+        hass.config_entries, "async_forward_entry_setups", new=AsyncMock(side_effect=forward)
+    ):
+        setting_up = asyncio.create_task(async_setup_entry(hass, entry))
+        await asyncio.wait_for(forwarding.wait(), timeout=5)
+        setting_up.cancel()
+        # The setup is closing the link: cancel it again there.
+        await asyncio.wait_for(disconnecting.wait(), timeout=5)
+        assert not setting_up.done()
+        setting_up.cancel()
+        await asyncio.wait([setting_up], timeout=5)
+
+    assert setting_up.cancelled()
+    assert _stored(hass, entry) is None, "a second cancellation left the coordinator in hass.data"
+
+
+async def test_a_forward_that_fails_closes_the_link_and_leaves_nothing_in_hass_data(
+    hass: HomeAssistant, entry: MockConfigEntry, client: AsyncMock
+) -> None:
+    # Home Assistant raises out of the forward when it can't load a platform. A platform that
+    # fails to set up is caught and logged inside the forward instead.
+    with patch.object(
+        hass.config_entries,
+        "async_forward_entry_setups",
+        new=AsyncMock(side_effect=ImportError("no cover platform")),
+    ):
+        assert not await _set_up(hass, entry)
+    client.async_disconnect.assert_awaited_once()
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert _stored(hass, entry) is None, "the failed setup left its coordinator in hass.data"
