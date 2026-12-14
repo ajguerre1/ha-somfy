@@ -10,6 +10,9 @@ Design notes:
   be in flight at once without their answers getting crossed.
 * Requests transparently reconnect once if the link has dropped. The gateway
   closes idle connections, and a coordinator poll should not fail for that.
+  A link counts as up only once its login has finished and while its reader
+  runs, so a request after a hang-up reconnects first, and one made during
+  another task's login waits for it instead of writing into its prompts.
 * Capability is *measured* for unrecognised hardware rather than assumed. See
   models.classify_type for why assuming is the bug this integration exists to
   fix.
@@ -129,7 +132,21 @@ class UaiClient:
 
     @property
     def connected(self) -> bool:
-        return self._writer is not None and not self._writer.is_closing()
+        """True only while the link can carry a request.
+
+        That takes a login that has finished, which is when the reader task
+        starts, and a reader that is still reading. The writer alone can't
+        tell: it is stored before the login, and when the gateway hangs up,
+        asyncio keeps the half-closed socket open, so the writer isn't closing
+        while the reader has read EOF and ended (#14).
+        """
+        reader_task, writer = self._reader_task, self._writer
+        return (
+            reader_task is not None
+            and not reader_task.done()
+            and writer is not None
+            and not writer.is_closing()
+        )
 
     async def async_connect(self) -> None:
         async with self._connect_lock:
@@ -138,6 +155,12 @@ class UaiClient:
             await self._open()
 
     async def _open(self) -> None:
+        if self._writer is not None or self._reader_task is not None:
+            # What an earlier link left, which `connected` doesn't count as up: one the
+            # gateway hung up keeps its writer and its finished reader task. Its waiting
+            # requests have failed already, when the reader ended.
+            await self._teardown()
+
         try:
             reader, writer = await asyncio.wait_for(
                 asyncio.open_connection(self.host, self.port), timeout=self._timeout
@@ -151,11 +174,10 @@ class UaiClient:
         except BaseException:
             # Whatever ends the login early takes its link with it: the gateway turning it
             # down, an unexpected error such as a password that isn't ASCII, or the caller's
-            # cancellation. Left stored, the link makes the client look connected with no
-            # reader, so later requests time out instead of reconnecting (#11). _teardown
-            # clears the state before its first await, so the state is cleared even if the
-            # caller is cancelled again while it waits; that cancellation then propagates in
-            # place of the original.
+            # cancellation. Left stored, the link stays open with nothing reading it (#11).
+            # _teardown clears the state before its first await, so the state is cleared even
+            # if the caller is cancelled again while it waits; that cancellation then
+            # propagates in place of the original.
             await self._teardown()
             raise
 
@@ -264,6 +286,22 @@ class UaiClient:
         self._msg_id += 1
         return self._msg_id
 
+    def _forget(self, msg_id: int | None, future: asyncio.Future[Response]) -> None:
+        """Drop a request's entry from the pending table, however the request ended.
+
+        Cancelled, failed or answered, a request leaves nothing behind (#15).
+        Its future is settled too: cancelled if nothing finished it, or, if a
+        dropped link failed it while the request was busy elsewhere, its
+        exception marked retrieved. Otherwise asyncio logs "Future exception
+        was never retrieved" at ERROR when it collects the future.
+        """
+        if msg_id is not None:
+            self._pending.pop(msg_id, None)
+        if not future.done():
+            future.cancel()
+        elif not future.cancelled():
+            future.exception()
+
     async def async_request(
         self,
         method: str,
@@ -276,26 +314,39 @@ class UaiClient:
         if not self.connected:
             await self.async_connect()
 
-        msg_id = self._next_id()
         future: asyncio.Future[Response] = asyncio.get_running_loop().create_future()
-        self._pending[msg_id] = future
-
+        msg_id: int | None = None
+        sent_on: asyncio.StreamWriter | None = None
         try:
             async with self._write_lock:
+                # Checked again now that this request may write. While it waited, the link
+                # may have dropped, and another task may have begun logging in on a new one:
+                # written now, the request would go into that login's prompts (#14). Its entry
+                # goes in only now too, so a request cancelled while it waits has none.
+                if not self.connected:
+                    raise UaiConnectionError("the link dropped before the request went out")
+                msg_id = self._next_id()
+                self._pending[msg_id] = future
+                sent_on = self._writer
                 await self._write_line(encode_request(method, params or {}, msg_id))
             return await asyncio.wait_for(future, timeout=timeout or self._timeout)
         except TimeoutError as exc:
-            self._pending.pop(msg_id, None)
             raise UaiTimeoutError(f"no reply to {method} within timeout") from exc
         except (UaiConnectionError, ConnectionError, OSError) as exc:
-            self._pending.pop(msg_id, None)
             if _retrying:
                 raise UaiConnectionError(f"{method} failed: {exc}") from exc
             # The gateway closes idle links; one transparent retry keeps a
             # routine poll from failing for a reason the user cannot act on.
             _LOGGER.debug("Reconnecting after dropped link during %s", method)
+        finally:
+            self._forget(msg_id, future)
+
+        # Only a dropped link gets here. Close the one this request went out on, if it is
+        # still the one stored, so the retry can't reuse it. Anything else stored by now
+        # belongs to another task, which may still be logging in on it.
+        if sent_on is not None and sent_on is self._writer:
             await self._teardown()
-            return await self.async_request(method, params, timeout=timeout, _retrying=True)
+        return await self.async_request(method, params, timeout=timeout, _retrying=True)
 
     # -- read-only operations ---------------------------------------------
 
