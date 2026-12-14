@@ -148,7 +148,14 @@ class UaiClient:
         self._reader, self._writer = reader, writer
         try:
             await self._authenticate()
-        except UaiError:
+        except BaseException:
+            # Whatever ends the login early takes its link with it: the gateway turning it
+            # down, an unexpected error such as a password that isn't ASCII, or the caller's
+            # cancellation. Left stored, the link makes the client look connected with no
+            # reader, so later requests time out instead of reconnecting (#11). _teardown
+            # clears the state before its first await, so the state is cleared even if the
+            # caller is cancelled again while it waits; that cancellation then propagates in
+            # place of the original.
             await self._teardown()
             raise
 
