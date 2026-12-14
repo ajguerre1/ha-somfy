@@ -146,9 +146,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # the entry's on-unload callbacks after a setup that didn't succeed, but none of them
     # closes the client, and it doesn't call async_unload_entry for an entry that never
     # loaded. Left open, the link goes on receiving every reply the gateway sends, the
-    # next attempt's included (#16). The disconnect closes the link before its first
-    # await, so a second cancellation while it waits still leaves it closed, and then
-    # propagates in place of the original.
+    # next attempt's included (#16). For the same reason nothing else removes the
+    # coordinator stored below for the platforms to find, which would stay in hass.data
+    # with a closed client until the next setup replaced it (#22). Both are undone before
+    # the first await: the coordinator is removed first, and the disconnect closes the
+    # link before its own first await. So a second cancellation while the disconnect
+    # waits still leaves nothing behind, and then propagates in place of the original.
     try:
         poll_interval = entry.options.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL)
         # The web password may be set at install time or added later from the
@@ -212,6 +215,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     except BaseException:
+        # Popped with a default: a setup that fails before it stores the coordinator has
+        # none there. Only this setup can have stored one, since Home Assistant sets up an
+        # entry only when it isn't loaded, under the entry's setup lock.
+        hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
         await client.async_disconnect()
         raise
 
